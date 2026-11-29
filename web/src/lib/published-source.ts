@@ -1,6 +1,8 @@
 import { type ShareAccessScope, type TelegramFile } from "@/lib/types";
 import { type PublishedSource } from "@/components/published-resources";
 
+export const DEFAULT_PUBLISHED_TITLE = "Telegram file";
+
 export function publishedSourceFromTelegramFile(
   file: TelegramFile,
 ): PublishedSource | null {
@@ -12,7 +14,11 @@ export function publishedSourceFromTelegramFile(
     fileUniqueId: file.uniqueId,
     fileName: file.fileName,
     fileSize: String(file.size),
-    title: file.shareTitle ?? file.fileName ?? file.caption ?? "Telegram file",
+    title:
+      file.shareTitle ||
+      file.fileName ||
+      file.caption ||
+      DEFAULT_PUBLISHED_TITLE,
     description: file.shareDescription ?? null,
     tags: file.shareTags ?? [],
     category: file.shareCategory ?? null,

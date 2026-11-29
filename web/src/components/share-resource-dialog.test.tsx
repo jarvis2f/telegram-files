@@ -19,6 +19,13 @@ vi.mock("@/hooks/use-toast", () => ({
   toast: vi.fn(),
 }));
 
+vi.mock("@/hooks/use-i18n", () => ({
+  useI18n: () => ({
+    t: (message: string) =>
+      message === "Telegram file" ? "Telegram 文件" : message,
+  }),
+}));
+
 vi.mock("@/hooks/use-share-publication-policy", () => ({
   useSharePublicationPolicy: () => ({
     defaultDecision: "ALLOW",
@@ -90,6 +97,30 @@ describe("ShareResourceDialog", () => {
     expect(
       screen.getByRole("button", { name: "Publish resource" }),
     ).toBeDisabled();
+  });
+
+  it("submits the shared default title instead of the translated label", async () => {
+    requestMock.mockResolvedValue({
+      status: "PUBLISHED",
+      lastErrorCode: null,
+    });
+
+    render(
+      <ShareResourceDialog
+        file={telegramFile({ fileName: "", caption: "" })}
+        open
+        onOpenChange={() => undefined}
+      />,
+    );
+
+    expect(screen.getByDisplayValue("Telegram file")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Publish resource" }));
+
+    await waitFor(() => expect(requestMock).toHaveBeenCalledTimes(1));
+    const [, options] = requestMock.mock.calls[0]!;
+    expect(JSON.parse(String(options?.body))).toMatchObject({
+      title: "Telegram file",
+    });
   });
 });
 
