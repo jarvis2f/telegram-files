@@ -27,6 +27,7 @@ import { BatchFileTags } from "@/components/file-tags";
 import Image from "next/image";
 import { useShareEnabled } from "@/hooks/use-share-enabled";
 import { useI18n } from "@/hooks/use-i18n";
+import { DEFAULT_PUBLISHED_TITLE } from "@/lib/published-source";
 
 function getSeedResourceId(file: TelegramFile): string | null {
   return (
@@ -527,7 +528,7 @@ function BatchShareButton({
           method: "POST",
           body: JSON.stringify({
             fileUniqueId: file.uniqueId,
-            title: file.fileName || file.caption || "Telegram file",
+            title: file.fileName || file.caption || DEFAULT_PUBLISHED_TITLE,
             description: file.caption || null,
             tags: file.tags
               ?.split(",")

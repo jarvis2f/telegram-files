@@ -124,6 +124,10 @@ export default function AccountCreator({
   const [phoneNumber, setPhoneNumber] = useState("");
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
   const [isDeMethodExecuting] = useDebounce(isMethodExecuting, 500, {
     leading: true,
   });
@@ -167,7 +171,7 @@ export default function AccountCreator({
         case TelegramConstructor.STATE_READY:
           toast({
             variant: "success",
-            description: t("Account added successfully"),
+            description: tRef.current("Account added successfully"),
           });
           setTimeout(() => {
             void mutate("/telegrams");
@@ -184,7 +188,7 @@ export default function AccountCreator({
           console.log("Unknown telegram constructor:", state.constructor);
       }
     },
-    [mutate, onLoginSuccess, t, toast],
+    [mutate, onLoginSuccess, toast],
   );
 
   useEffect(() => {

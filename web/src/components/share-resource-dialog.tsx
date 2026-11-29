@@ -12,6 +12,7 @@ import { useI18n } from "@/hooks/use-i18n";
 import { useSharePublicationPolicy } from "@/hooks/use-share-publication-policy";
 import { categoryForFile } from "@/lib/share-publication-policy";
 import { defaultShareTags } from "@/lib/share-tags";
+import { DEFAULT_PUBLISHED_TITLE } from "@/lib/published-source";
 import { shareCategoryLabel } from "@/components/sharing-i18n";
 import { Button } from "@/components/ui/button";
 import {
@@ -51,7 +52,7 @@ export function ShareResourceDialog({
   const [title, setTitle] = useState<string | null>(
     file.fileName || file.caption || null,
   );
-  const resourceTitle = title ?? t("Telegram file");
+  const resourceTitle = title ?? DEFAULT_PUBLISHED_TITLE;
   const policy = useSharePublicationPolicy();
   const [description, setDescription] = useState(file.caption ?? "");
   const [tags, setTags] = useState(defaultShareTags(file));
