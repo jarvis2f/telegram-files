@@ -15,6 +15,7 @@ import FileTags from "@/components/file-tags";
 import { Badge } from "@/components/ui/badge";
 import { TooltipWrapper } from "@/components/ui/tooltip";
 import { FileSharing, FileSource } from "@/components/file-provenance";
+import { formatFileDate } from "@/lib/file-date";
 
 type FileRowProps = {
   index: number;
@@ -58,6 +59,8 @@ export default function FileRow({
   // whether Shift was held for the click that is toggling the checkbox.
   const shiftKeyRef = useRef(false);
 
+  const sentAt = formatFileDate(file.date);
+
   const columnRenders: Record<string, ReactNode> = {
     content: (
       <div
@@ -86,6 +89,14 @@ export default function FileRow({
       </div>
     ),
     size: <span className="text-sm">{prettyBytes(file.size)}</span>,
+    date: (
+      <TooltipWrapper content={`Message sent at ${sentAt.full}`}>
+        <div className="flex flex-col items-center text-xs leading-tight">
+          <span>{sentAt.date}</span>
+          <span className="text-muted-foreground">{sentAt.time}</span>
+        </div>
+      </TooltipWrapper>
+    ),
     source: <FileSource file={file} />,
     sharing: <FileSharing file={file} />,
     seeding:
