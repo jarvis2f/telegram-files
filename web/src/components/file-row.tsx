@@ -16,6 +16,21 @@ import { Badge } from "@/components/ui/badge";
 import { TooltipWrapper } from "@/components/ui/tooltip";
 import { FileSharing, FileSource } from "@/components/file-provenance";
 import { useI18n } from "@/hooks/use-i18n";
+import { formatFileDate } from "@/lib/file-date";
+
+function FileSentDate({ unixSeconds }: { unixSeconds: number }) {
+  const { t, locale } = useI18n();
+  const sentAt = formatFileDate(unixSeconds, locale);
+
+  return (
+    <TooltipWrapper content={t("Message sent at {date}", { date: sentAt.full })}>
+      <div className="flex flex-col items-center text-xs leading-tight">
+        <span>{sentAt.date}</span>
+        <span className="text-muted-foreground">{sentAt.time}</span>
+      </div>
+    </TooltipWrapper>
+  );
+}
 
 type FileRowProps = {
   index: number;
@@ -88,6 +103,7 @@ export default function FileRow({
       </div>
     ),
     size: <span className="text-sm">{prettyBytes(file.size, { locale })}</span>,
+    date: <FileSentDate unixSeconds={file.date} />,
     source: <FileSource file={file} />,
     sharing: <FileSharing file={file} />,
     seeding:
