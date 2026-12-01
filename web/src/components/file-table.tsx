@@ -53,6 +53,13 @@ const COLUMNS: Column[] = [
     className: "w-20 text-center",
   },
   {
+    id: "date",
+    label: "Date",
+    isVisible: false,
+    className: "w-28 text-center",
+    tooltip: "When the message with the file was sent",
+  },
+  {
     id: "source",
     label: "Source",
     isVisible: true,
