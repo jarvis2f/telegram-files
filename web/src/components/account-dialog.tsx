@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -26,6 +26,7 @@ export function AccountDialog({
   const { account } = useTelegramAccount();
   const [newAccountId, setNewAccountId] = useState<string | undefined>();
   const [open, setOpen] = useState(false);
+  const handleLoginSuccess = useCallback(() => setOpen(false), []);
 
   useEffect(() => {
     if (account) {
@@ -64,7 +65,7 @@ export function AccountDialog({
             isAdd={isAdd}
             proxyName={proxyName}
             onCreated={setNewAccountId}
-            onLoginSuccess={() => setOpen(false)}
+            onLoginSuccess={handleLoginSuccess}
           />
           <div className="flex justify-end">
             <ProxysDialog
