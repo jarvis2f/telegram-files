@@ -333,7 +333,7 @@ export function BatchFileTags({ files, onTagsUpdate }: BatchFileTagsProps) {
   const { t } = useI18n();
   const { settings } = useSettings();
   const [open, setOpen] = useState(false);
-  const { tags, setTags, toggleUpdateTags, isMutating } = useBatchUpdateTags({
+  const { tags, setTags, toggleUpdateTags } = useBatchUpdateTags({
     files,
     onTagsUpdate: handleTagsUpdate,
   });
