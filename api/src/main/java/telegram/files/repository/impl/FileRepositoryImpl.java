@@ -612,6 +612,31 @@ public class FileRepositoryImpl extends AbstractSqlRepository implements FileRep
     }
 
     @Override
+    public Future<Boolean> reconcileDownloadStatus(FileRecord record, int currentFileId,
+                                                    FileRecord.DownloadStatus status, String localPath,
+                                                    Long completionDate) {
+        return SqlTemplate
+                .forUpdate(sqlClient, """
+                        UPDATE file_record SET id = #{currentFileId},
+                                               local_path = #{localPath},
+                                               download_status = #{status},
+                                               completion_date = #{completionDate}
+                        WHERE telegram_id = #{telegramId}
+                          AND unique_id = #{uniqueId}
+                          AND id = #{previousFileId}
+                          AND download_status = 'downloading'
+                        """)
+                .execute(MapUtil.ofEntries(MapUtil.entry("currentFileId", currentFileId),
+                        MapUtil.entry("localPath", localPath),
+                        MapUtil.entry("status", status.name()),
+                        MapUtil.entry("completionDate", completionDate),
+                        MapUtil.entry("telegramId", record.telegramId()),
+                        MapUtil.entry("uniqueId", record.uniqueId()),
+                        MapUtil.entry("previousFileId", record.id())))
+                .map(result -> result.rowCount() > 0);
+    }
+
+    @Override
     public Future<JsonObject> updateTransferStatus(String uniqueId,
                                                    FileRecord.TransferStatus transferStatus,
                                                    String localPath) {

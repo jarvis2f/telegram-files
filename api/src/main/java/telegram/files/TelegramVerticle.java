@@ -1189,49 +1189,69 @@ public class TelegramVerticle extends AbstractVerticle {
         return Future.succeededFuture();
     }
 
-    private void reconcileDownloadStatuses() {
+    Future<Void> reconcileDownloadStatuses() {
         if (!authorized || telegramRecord == null) {
-            return;
+            return Future.succeededFuture();
         }
 
         log.trace("[%s] Starting download status reconciliation".formatted(getRootId()));
 
-        DataVerticle.fileRepository.getByDownloadStatus(telegramRecord.id(), FileRecord.DownloadStatus.downloading)
-                .onSuccess(fileRecords -> {
-                    if (fileRecords == null || fileRecords.isEmpty()) {
-                        return;
-                    }
+        return DataVerticle.fileRepository.getByDownloadStatus(telegramRecord.id(), FileRecord.DownloadStatus.downloading)
+                .compose(fileRecords -> Future.all(fileRecords.stream().map(this::reconcileDownload).toList()).<Void>mapEmpty())
+                .onFailure(e -> log.error(e, "[%s] Failed to reconcile download statuses".formatted(getRootId())));
+    }
 
-                    log.debug("[%s] Reconciling %d files with 'downloading' status".formatted(getRootId(), fileRecords.size()));
-                    int[] reconciledCount = {0};
-
-                    fileRecords.forEach(fileRecord -> {
-                        client.execute(new TdApi.GetFile(fileRecord.id()))
-                                .onSuccess(file -> {
-                                    if (file.local != null && file.local.isDownloadingCompleted) {
-                                        log.info("[%s] Reconciliation: File completed but not updated in DB: %s".formatted(getRootId(), file.remote.uniqueId));
-                                        reconciledCount[0]++;
-
-                                        DataVerticle.fileRepository.updateDownloadStatus(
-                                                file.id,
-                                                file.remote.uniqueId,
-                                                file.local.path,
-                                                FileRecord.DownloadStatus.completed,
-                                                System.currentTimeMillis()
-                                        ).onSuccess(result -> {
-                                            sendFileStatusHttpEvent(file, result);
-                                            log.debug("[%s] Reconciliation fixed file status: %s".formatted(getRootId(), file.remote.uniqueId));
-                                        });
-                                    }
-                                })
-                                .onFailure(e -> log.trace("[%s] Failed to get file during reconciliation: %s - %s".formatted(getRootId(), fileRecord.uniqueId(), e.getMessage())));
-                    });
-
-                    if (reconciledCount[0] > 0) {
-                        log.info("[%s] Reconciliation completed: fixed %d stuck downloads".formatted(getRootId(), reconciledCount[0]));
-                    }
+    private Future<Void> reconcileDownload(FileRecord record) {
+        return findDownloadFile(record)
+                .recover(e -> {
+                    log.debug("[%s] Could not verify download %s: %s"
+                            .formatted(getRootId(), record.uniqueId(), e.getMessage()));
+                    return Future.succeededFuture();
                 })
-                .onFailure(e -> log.error("[%s] Failed to get downloading files for reconciliation: %s".formatted(getRootId(), e.getMessage())));
+                .compose(file -> {
+                    if (!authorized || !matchesDownload(record, file) || file.local == null) {
+                        return Future.succeededFuture();
+                    }
+                    boolean completed = file.local.isDownloadingCompleted;
+                    if (!completed && file.local.isDownloadingActive) {
+                        return Future.succeededFuture();
+                    }
+
+                    var status = completed ? FileRecord.DownloadStatus.completed : FileRecord.DownloadStatus.idle;
+                    String path = completed ? file.local.path : null;
+                    Long completionDate = completed ? System.currentTimeMillis() : null;
+                    return DataVerticle.fileRepository.reconcileDownloadStatus(record, file.id, status, path, completionDate)
+                            .onSuccess(updated -> {
+                                if (updated) {
+                                    sendFileStatusHttpEvent(file, JsonObject.of("downloadStatus", status.name(),
+                                            "localPath", path, "completionDate", completionDate));
+                                }
+                            })
+                            .mapEmpty();
+                });
+    }
+
+    private Future<TdApi.File> findDownloadFile(FileRecord record) {
+        return client.execute(new TdApi.GetFile(record.id()))
+                .recover(_ -> Future.succeededFuture())
+                .compose(file -> {
+                    if (matchesDownload(record, file)) {
+                        return Future.succeededFuture(file);
+                    }
+                    // A persisted TDLib file ID can be stale after restarting the client.
+                    return client.execute(new TdApi.GetMessage(record.chatId(), record.messageId()))
+                            .compose(message -> {
+                                Integer fileId = TdApiHelp.getFileId(message);
+                                if (fileId == null || !record.uniqueId().equals(TdApiHelp.getFileUniqueId(message))) {
+                                    return Future.succeededFuture();
+                                }
+                                return client.execute(new TdApi.GetFile(fileId));
+                            });
+                });
+    }
+
+    private static boolean matchesDownload(FileRecord record, TdApi.File file) {
+        return file != null && file.remote != null && record.uniqueId().equals(file.remote.uniqueId);
     }
 
     private void onConnectionStateUpdated(TdApi.ConnectionState connectionState) {

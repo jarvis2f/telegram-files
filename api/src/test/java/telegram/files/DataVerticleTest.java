@@ -16,6 +16,8 @@ import telegram.files.repository.FileRecord;
 import telegram.files.repository.SettingKey;
 import telegram.files.repository.TelegramRecord;
 
+import java.util.List;
+
 @ExtendWith(VertxExtension.class)
 public class DataVerticleTest {
 
@@ -259,6 +261,71 @@ public class DataVerticleTest {
                     Assertions.assertEquals(updateLocalPath, r.localPath());
                     testContext.completeNow();
                 })));
+    }
+
+    @Test
+    void reconcilesInterruptedDownloadsWithoutReleasingActiveOrUnverifiedFiles(Vertx vertx) {
+        var repository = DataVerticle.fileRepository;
+        var downloading = FileRecord.DownloadStatus.downloading;
+        var idle = FileRecord.DownloadStatus.idle;
+        for (int id : List.of(101, 102, 103, 104, 105)) {
+            MessyUtils.await(repository.create(new FileRecord(
+                    id, "file-" + id, 42, 1, id, 0, 1, false, 1, 0, "file", null,
+                    "file.txt", null, null, null, null, null, downloading.name(),
+                    FileRecord.TransferStatus.idle.name(), 0, null, null, 0, 0, 0)));
+        }
+        var unavailable = MessyUtils.await(repository.getByUniqueId("file-105"));
+        var currentFile = downloadFile(204, "file-104", false, false);
+        var document = new TdApi.Document();
+        document.document = currentFile;
+        var message = new TdApi.Message();
+        var content = new TdApi.MessageDocument();
+        content.document = document;
+        message.content = content;
+
+        ScriptedTelegramGateway gateway = new ScriptedTelegramGateway(request -> switch (request) {
+            case TdApi.GetFile file -> switch (file.fileId) {
+                case 101 -> downloadFile(101, "file-101", false, false);
+                case 102 -> downloadFile(102, "file-102", true, false);
+                case 103 -> downloadFile(103, "file-103", false, true);
+                case 204 -> currentFile;
+                default -> new TdApi.Error(400, "File ID unavailable");
+            };
+            case TdApi.GetMessage getMessage when getMessage.messageId == 104 -> message;
+            default -> new TdApi.Error(404, "Unavailable");
+        });
+        var telegram = new TelegramVerticle(new TelegramRecord(42, "test", "/tmp/account-42", null), () -> gateway);
+        telegram.init(vertx, vertx.getOrCreateContext());
+        telegram.client = gateway;
+        telegram.authorized = true;
+
+        MessyUtils.await(telegram.reconcileDownloadStatuses());
+
+        Assertions.assertEquals(2, MessyUtils.await(repository.countByStatus(42, downloading)));
+        Assertions.assertTrue(MessyUtils.await(repository.getByUniqueId("file-101")).isDownloadStatus(idle));
+        Assertions.assertTrue(MessyUtils.await(repository.getByUniqueId("file-102")).isDownloadStatus(downloading));
+        var completed = MessyUtils.await(repository.getByUniqueId("file-103"));
+        Assertions.assertTrue(completed.isDownloadStatus(FileRecord.DownloadStatus.completed));
+        Assertions.assertEquals("/tmp/downloaded.txt", completed.localPath());
+        var replaced = MessyUtils.await(repository.getByUniqueId("file-104"));
+        Assertions.assertEquals(204, replaced.id());
+        Assertions.assertTrue(replaced.isDownloadStatus(idle));
+        Assertions.assertTrue(MessyUtils.await(repository.getByUniqueId("file-105")).isDownloadStatus(downloading));
+
+        var paused = FileRecord.DownloadStatus.paused;
+        MessyUtils.await(repository.updateDownloadStatus(105, unavailable.uniqueId(), null, paused, null));
+        Assertions.assertFalse(MessyUtils.await(repository.reconcileDownloadStatus(unavailable, 105, idle, null, null)));
+        Assertions.assertTrue(MessyUtils.await(repository.getByUniqueId("file-105")).isDownloadStatus(paused));
+    }
+
+    private static TdApi.File downloadFile(int id, String uniqueId, boolean active, boolean completed) {
+        var local = new TdApi.LocalFile();
+        local.path = completed ? "/tmp/downloaded.txt" : "";
+        local.isDownloadingActive = active;
+        local.isDownloadingCompleted = completed;
+        var remote = new TdApi.RemoteFile();
+        remote.uniqueId = uniqueId;
+        return new TdApi.File(id, 1, 1, local, remote);
     }
 
     @Test

@@ -45,6 +45,10 @@ public interface FileRepository {
                                             FileRecord.DownloadStatus downloadStatus,
                                             Long completionDate);
 
+    Future<Boolean> reconcileDownloadStatus(FileRecord record, int currentFileId,
+                                            FileRecord.DownloadStatus status, String localPath,
+                                            Long completionDate);
+
     Future<JsonObject> updateTransferStatus(String uniqueId,
                                             FileRecord.TransferStatus transferStatus,
                                             String localPath);
