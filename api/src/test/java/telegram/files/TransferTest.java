@@ -13,6 +13,7 @@ import telegram.files.repository.SettingAutoRecords;
 
 import java.io.File;
 import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -136,6 +137,33 @@ class TransferTest {
         assertTrue(filesInDir.length >= 2);
         assertTrue(Arrays.stream(filesInDir)
                 .anyMatch(f -> f.getName().contains("source-1.txt")));
+    }
+
+    @Test
+    void fitsMultibyteCaptionAndDuplicateSuffixInDestinationFileName(@TempDir Path sourceDir) throws Exception {
+        transfer.useCaptionName = true;
+        transfer.duplicationPolicy = DuplicationPolicy.RENAME;
+        String originalStem = "图".repeat(20);
+        String caption = "文".repeat(61) + "🌷".repeat(10);
+        when(mockFileRecord.caption()).thenReturn(caption);
+
+        Path firstSource = Path.of(mockWaitingTransfer(sourceDir, originalStem + ".tar.gz"));
+        transfer.transfer(mockFileRecord);
+        assertFalse(Files.exists(firstSource));
+
+        Path duplicateSource = Path.of(mockWaitingTransfer(sourceDir, originalStem + ".tar.gz"));
+        transfer.transfer(mockFileRecord);
+        assertFalse(Files.exists(duplicateSource));
+
+        Path target = Path.of(transfer.destination, "456", "789");
+        try (var files = Files.list(target)) {
+            var names = files.map(path -> path.getFileName().toString()).toList();
+            assertEquals(2, names.size());
+            assertTrue(names.stream().allMatch(name -> name.endsWith(".tar.gz")
+                    && name.getBytes(StandardCharsets.UTF_8).length <= 255));
+            assertTrue(names.contains(originalStem + "_" + "文".repeat(61) + "🌷.tar.gz"));
+            assertTrue(names.contains(originalStem + "_" + "文".repeat(61) + "-1.tar.gz"));
+        }
     }
 
     @Test

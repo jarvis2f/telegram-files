@@ -18,6 +18,7 @@ import telegram.files.repository.FileRecord;
 import telegram.files.repository.SettingAutoRecords;
 
 import java.io.File;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Objects;
@@ -46,8 +47,7 @@ public abstract class Transfer {
 
     private static final int MAX_CAPTION_NAME_LENGTH = 80;
 
-    // Keep the whole file name under common filesystem limits (~255), with margin for multibyte chars.
-    private static final int MAX_FILENAME_LENGTH = 200;
+    private static final int MAX_FILENAME_BYTES = 255;
 
     private static final Pattern ILLEGAL_FILENAME_CHARS = Pattern.compile("[\\\\/:*?\"<>|\\r\\n\\t]");
 
@@ -92,7 +92,7 @@ public abstract class Transfer {
                 return;
             }
 
-            String transferPath = getTransferPath(fileRecord);
+            String transferPath = fitFileName(Path.of(getTransferPath(fileRecord)), "").toString();
             boolean isOverwrite = false;
             if (FileUtil.exist(transferPath)) {
                 if (duplicationPolicy == DuplicationPolicy.SKIP) {
@@ -140,22 +140,52 @@ public abstract class Transfer {
         if (!FileUtil.exist(path)) {
             return path;
         }
-        String name = FileUtil.getName(path);
-        String parent = FileUtil.getParent(path, 1);
-        String extension = FileUtil.extName(name);
-        String baseName = FileUtil.mainName(name);
+        Path target = Path.of(path);
         int i = 1;
-        while (FileUtil.exists(Path.of(parent, "%s-%d.%s".formatted(baseName, i, extension)), false)) {
-            i++;
+        Path candidate;
+        do {
+            candidate = fitFileName(target, "-" + i++);
+        } while (FileUtil.exists(candidate, false));
+        return candidate.toString();
+    }
+
+    private static Path fitFileName(Path path, String renameSuffix) {
+        String name = path.getFileName().toString();
+        if (renameSuffix.isEmpty() && utf8Length(name) <= MAX_FILENAME_BYTES) {
+            return path;
         }
-        return Path.of(parent, "%s-%d.%s".formatted(baseName, i, extension)).toString();
+
+        String extensionName = FileUtil.extName(name);
+        int extensionStart = name.length() - extensionName.length() - 1;
+        String extension = extensionStart > 0 && !extensionName.isEmpty() ? "." + extensionName : "";
+        int stemBudget = MAX_FILENAME_BYTES - utf8Length(renameSuffix + extension);
+        if (stemBudget < 4) {
+            extension = "";
+            stemBudget = MAX_FILENAME_BYTES - utf8Length(renameSuffix);
+        }
+        String stem = extension.isEmpty() ? name : name.substring(0, extensionStart);
+        int end = 0;
+        while (end < stem.length()) {
+            int next = stem.offsetByCodePoints(end, 1);
+            int bytes = utf8Length(stem.substring(end, next));
+            if (bytes > stemBudget) {
+                break;
+            }
+            stemBudget -= bytes;
+            end = next;
+        }
+        return path.resolveSibling(stem.substring(0, end) + renameSuffix + extension);
+    }
+
+    private static int utf8Length(String value) {
+        return value.getBytes(StandardCharsets.UTF_8).length;
     }
 
     /**
      * Builds the destination file name. When {@link #useCaptionName} is enabled and the file has a
      * caption, the caption is appended before the extension: {@code <originalBaseName>_<caption>.<ext>},
-     * capped at {@link #MAX_FILENAME_LENGTH}. Falls back to the original file name when disabled or
-     * when there is no usable caption.
+     * before the destination file name is checked against its byte budget. Falls back to the original
+     * file name when disabled or when there is no usable caption.
      * <p>Note: the GROUP_BY_AI policy may instead use a file name chosen by the model (when it returns
      * a path that already includes a file name); in that case the caption is not appended.
      */
@@ -170,15 +200,8 @@ public abstract class Transfer {
         }
         String extension = FileUtil.extName(originalName);
         String baseName = FileUtil.mainName(originalName);
-        String stem = "%s_%s".formatted(baseName, caption);
         String suffix = StrUtil.isBlank(extension) ? "" : "." + extension;
-        // Cap the whole file name (preserving the extension) so a long original name plus the
-        // caption can't exceed common filesystem limits.
-        int maxStem = MAX_FILENAME_LENGTH - suffix.length();
-        if (maxStem > 0 && stem.length() > maxStem) {
-            stem = stem.substring(0, maxStem).trim();
-        }
-        return stem + suffix;
+        return "%s_%s%s".formatted(baseName, caption, suffix);
     }
 
     private static String sanitizeForFileName(String text) {
@@ -189,8 +212,8 @@ public abstract class Transfer {
         String sanitized = WHITESPACE.matcher(ILLEGAL_FILENAME_CHARS.matcher(text).replaceAll(" "))
                 .replaceAll(" ")
                 .trim();
-        if (sanitized.length() > MAX_CAPTION_NAME_LENGTH) {
-            sanitized = sanitized.substring(0, MAX_CAPTION_NAME_LENGTH).trim();
+        if (sanitized.codePointCount(0, sanitized.length()) > MAX_CAPTION_NAME_LENGTH) {
+            sanitized = sanitized.substring(0, sanitized.offsetByCodePoints(0, MAX_CAPTION_NAME_LENGTH)).trim();
         }
         return sanitized;
     }
