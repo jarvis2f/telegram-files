@@ -12,4 +12,11 @@ describe("formatFileDate", () => {
     expect(full).toContain(date);
     expect(time).toMatch(/\d{2}:\d{2}/);
   });
+
+  it("uses the selected Chinese locale for both the cell and tooltip", () => {
+    const { date, time, full } = formatFileDate(1_700_000_000, "zh-CN");
+    expect(date).toMatch(/^2023\/11\/\d{1,2}$/);
+    expect(time).toMatch(/^\d{2}:\d{2}$/);
+    expect(full).toContain(date);
+  });
 });
