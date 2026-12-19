@@ -8,7 +8,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import useSWRMutation from "swr/mutation";
 import { POST } from "@/lib/api";
 import { useDebounce } from "use-debounce";
@@ -115,6 +115,8 @@ export default function AutomationDialog() {
   const [open, setOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [auto, setAuto] = useState<Auto>(DEFAULT_AUTO);
+  const targetKey = accountId && chat ? `${accountId}:${chat.id}` : undefined;
+  const draftTarget = useRef<string | undefined>(targetKey);
   const mutationKey =
     accountId && chat
       ? `/${accountId}/file/update-auto-settings?telegramId=${accountId}&chatId=${chat.id}`
@@ -158,9 +160,15 @@ export default function AutomationDialog() {
   });
 
   useEffect(() => {
-    // Don't clobber in-progress edits: SWR revalidation (e.g. on window
-    // refocus) replaces `chat` while the form is open, which used to reset
-    // the local draft and cause silently-lost rule edits on save.
+    // A draft belongs to one open account/chat dialog. Revalidation of that
+    // same chat must preserve edits, but closing or selecting another target
+    // must not carry a previous chat's draft into the next save.
+    if (!open || draftTarget.current !== targetKey) {
+      draftTarget.current = targetKey;
+      setEditMode(false);
+      setAuto(chat?.auto ?? DEFAULT_AUTO);
+      return;
+    }
     if (editMode) {
       return;
     }
@@ -169,7 +177,7 @@ export default function AutomationDialog() {
     } else {
       setAuto(DEFAULT_AUTO);
     }
-  }, [chat, editMode]);
+  }, [chat, editMode, open, targetKey]);
 
   if (isLoading) {
     return <Skeleton className="h-8 w-32" />;
@@ -348,7 +356,13 @@ export default function AutomationDialog() {
               </AutomationSummarySection>
             </div>
           ) : (
-            <AutomationForm auto={auto} onChange={setAuto} />
+            <AutomationForm
+              auto={auto}
+              onChange={(updated) => {
+                setEditMode(true);
+                setAuto(updated);
+              }}
+            />
           )}
         </div>
         <DialogFooter className="gap-2 border-t bg-background px-5 py-4">
@@ -388,7 +402,8 @@ export default function AutomationDialog() {
                     });
                     return;
                   }
-                  void triggerAuto(auto);
+                  // onError displays the failure and keeps the draft editable.
+                  void triggerAuto(auto, { throwOnError: false });
                 }}
                 disabled={debounceIsAutoMutating || !mutationKey}
               >
