@@ -50,6 +50,12 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  {
+    // The local preview scripts run in Node, outside the browser TypeScript project.
+    files: ["scripts/serve-export*.mjs"],
+    languageOptions: { parserOptions: { project: null } },
+    rules: { "@typescript-eslint/no-misused-promises": "off" },
+  },
 ]);
 
 export default eslintConfig;
