@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -111,7 +112,10 @@ describe("AutomationDialog drafts", () => {
     setChat();
     mocks.post.mockResolvedValue(undefined);
   });
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
 
   it("preserves edits when the same chat is revalidated", () => {
     const view = openDialog();
@@ -196,6 +200,55 @@ describe("AutomationDialog drafts", () => {
     expect(mocks.post).not.toHaveBeenCalled();
   });
 
+  it("still closes an unchanged dialog after a successful save", async () => {
+    vi.useFakeTimers();
+    openDialog();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    });
+    expect(screen.getByRole("button", { name: "Edit" })).toBeVisible();
+    act(() => {
+      vi.advanceTimersByTime(1100);
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("does not close a new edit when the previous save timer fires", async () => {
+    vi.useFakeTimers();
+    openDialog();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Query keyword"), {
+      target: { value: "next draft" },
+    });
+    act(() => {
+      vi.advanceTimersByTime(1100);
+    });
+    expect(screen.getByLabelText("Query keyword")).toHaveValue("next draft");
+  });
+
+  it("ignores a late save after further changes to the draft", async () => {
+    vi.useFakeTimers();
+    let finish!: () => void;
+    mocks.post.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    openDialog();
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    fireEvent.change(screen.getByLabelText("Query keyword"), {
+      target: { value: "still editing" },
+    });
+    await act(async () => finish());
+    act(() => {
+      vi.advanceTimersByTime(1100);
+    });
+    expect(screen.getByLabelText("Query keyword")).toHaveValue("still editing");
+  });
+
   it("reports a failed save and retains the editable draft", async () => {
     mocks.post.mockRejectedValue(new Error("fixture save failed"));
     openDialog();
@@ -213,6 +266,7 @@ describe("AutomationDialog drafts", () => {
         }),
       ),
     );
+    expect(mocks.toast).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText("Query keyword")).toHaveValue(
       "retry this draft",
     );

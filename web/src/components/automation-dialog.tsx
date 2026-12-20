@@ -133,27 +133,52 @@ export default function AutomationDialog() {
     ) => {
       return POST(key, arg);
     },
-    {
+  );
+
+  const revision = useRef(0);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+
+  function invalidateSave() {
+    revision.current++;
+    clearTimeout(closeTimer.current);
+  }
+
+  useEffect(() => invalidateSave, [open, targetKey]);
+
+  function beginEdit() {
+    invalidateSave();
+    setEditMode(true);
+  }
+
+  function saveDraft() {
+    invalidateSave();
+    const submitted = revision.current;
+    void triggerAuto(auto, {
+      throwOnError: false,
       onSuccess: () => {
+        if (submitted !== revision.current) return;
         toast({
           variant: "success",
           title: t("Auto settings updated!"),
         });
         void reload();
         setEditMode(false);
-        setTimeout(() => {
+        closeTimer.current = setTimeout(() => {
           setOpen(false);
         }, 1000);
       },
       onError: (error: Error) => {
+        if (submitted !== revision.current) return;
         toast({
           variant: "error",
           title: t("Failed to update auto settings"),
           description: t(error.message),
         });
       },
-    },
-  );
+    });
+  }
 
   const [debounceIsAutoMutating] = useDebounce(isAutoMutating, 500, {
     leading: true,
@@ -359,7 +384,7 @@ export default function AutomationDialog() {
             <AutomationForm
               auto={auto}
               onChange={(updated) => {
-                setEditMode(true);
+                beginEdit();
                 setAuto(updated);
               }}
             />
@@ -367,7 +392,7 @@ export default function AutomationDialog() {
         </div>
         <DialogFooter className="gap-2 border-t bg-background px-5 py-4">
           {!editMode && chat?.auto ? (
-            <Button variant="outline" onClick={() => setEditMode(true)}>
+            <Button variant="outline" onClick={beginEdit}>
               {t("Edit")}
             </Button>
           ) : (
@@ -402,8 +427,7 @@ export default function AutomationDialog() {
                     });
                     return;
                   }
-                  // onError displays the failure and keeps the draft editable.
-                  void triggerAuto(auto, { throwOnError: false });
+                  saveDraft();
                 }}
                 disabled={debounceIsAutoMutating || !mutationKey}
               >
