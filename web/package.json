@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "next build",
-    "check": "eslint && tsc --noEmit && npm run test:unit",
+    "check": "eslint && tsc --noEmit && npm run test:unit && npm run test:preview",
     "dev": "next dev --turbopack",
     "lint": "eslint",
     "lint:fix": "eslint --fix",
