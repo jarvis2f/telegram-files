@@ -229,7 +229,7 @@ describe("AutomationDialog drafts", () => {
     expect(screen.getByLabelText("Query keyword")).toHaveValue("next draft");
   });
 
-  it("ignores a late save after further changes to the draft", async () => {
+  it("refreshes saved settings without discarding a newer draft", async () => {
     vi.useFakeTimers();
     let finish!: () => void;
     mocks.post.mockReturnValueOnce(
@@ -237,16 +237,26 @@ describe("AutomationDialog drafts", () => {
         finish = resolve;
       }),
     );
-    openDialog();
+    const view = openDialog();
+    fireEvent.change(screen.getByLabelText("Query keyword"), {
+      target: { value: "submitted" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Submit" }));
     fireEvent.change(screen.getByLabelText("Query keyword"), {
       target: { value: "still editing" },
     });
     await act(async () => finish());
+    expect(mocks.reload).toHaveBeenCalledTimes(1);
+    setChat("10", savedAuto("submitted"));
+    view.rerender(<AutomationDialog />);
     act(() => {
       vi.advanceTimersByTime(1100);
     });
     expect(screen.getByLabelText("Query keyword")).toHaveValue("still editing");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByText("Running"));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByLabelText("Query keyword")).toHaveValue("submitted");
   });
 
   it("reports a failed save and retains the editable draft", async () => {

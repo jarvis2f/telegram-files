@@ -158,12 +158,13 @@ export default function AutomationDialog() {
     void triggerAuto(auto, {
       throwOnError: false,
       onSuccess: () => {
+        // Refresh persisted settings even if a newer draft now owns the dialog.
+        void reload();
         if (submitted !== revision.current) return;
         toast({
           variant: "success",
           title: t("Auto settings updated!"),
         });
-        void reload();
         setEditMode(false);
         closeTimer.current = setTimeout(() => {
           setOpen(false);
