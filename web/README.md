@@ -2,6 +2,13 @@
 
 This is a [T3 Stack](https://create.t3.gg/) project bootstrapped with `create-t3-app`.
 
+## Preview the static export
+
+Run `npm run preview` to build and serve `out/`, or `npm start` to serve an
+existing export. The preview listens on `127.0.0.1:3000` by default (override
+`HOST` or `PORT`). It serves static files only, not the Telegram API.
+Run `npm run test:preview` to check direct routes and missing pages.
+
 ## 界面语言 / Interface language
 
 English is the default. Select **简体中文** on the sign-in screen or from the navigation and general settings. The selection is saved in the current browser and applies to both desktop and mobile views.
