@@ -2,8 +2,13 @@ import accounts from "./accounts.json";
 import files from "./files.json";
 import sharing from "./sharing.json";
 import common from "./common.json";
+import itAccounts from "./it/accounts.json";
+import itFiles from "./it/files.json";
+import itSharing from "./it/sharing.json";
+import itCommon from "./it/common.json";
 
-export type Locale = "en" | "zh-CN";
+export const languages = { en: "English", it: "Italiano", "zh-CN": "简体中文" };
+export type Locale = keyof typeof languages;
 export type TranslationValues = Record<string, string | number>;
 export type Translate = (message: string, values?: TranslationValues) => string;
 export const LOCALE_STORAGE_KEY = "telegram-files-locale";
@@ -16,8 +21,21 @@ export const chineseMessages: Record<string, string> = {
   ...common,
 };
 
+export const italianMessages: Record<string, string> = {
+  ...itAccounts,
+  ...itFiles,
+  ...itSharing,
+  ...itCommon,
+};
+
+const catalogs: Record<Locale, Record<string, string>> = {
+  en: {},
+  it: italianMessages,
+  "zh-CN": chineseMessages,
+};
+
 export function isLocale(value: unknown): value is Locale {
-  return value === "en" || value === "zh-CN";
+  return typeof value === "string" && Object.hasOwn(languages, value);
 }
 
 export function translate(
@@ -25,10 +43,8 @@ export function translate(
   message: string,
   values?: TranslationValues,
 ): string {
-  const template =
-    locale === "zh-CN" && Object.hasOwn(chineseMessages, message)
-      ? chineseMessages[message]!
-      : message;
+  const catalog = catalogs[locale];
+  const template = Object.hasOwn(catalog, message) ? catalog[message]! : message;
   if (!values) return template;
   return template.replace(/\{(\w+)\}/g, (placeholder, key: string) =>
     Object.hasOwn(values, key) ? String(values[key]) : placeholder,

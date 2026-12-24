@@ -2,7 +2,7 @@
 
 import { Languages } from "lucide-react";
 import { useI18n } from "@/hooks/use-i18n";
-import { isLocale } from "@/i18n";
+import { isLocale, languages } from "@/i18n";
 import { cn } from "@/lib/utils";
 
 export function LanguageSwitcher({ className }: { className?: string }) {
@@ -23,12 +23,11 @@ export function LanguageSwitcher({ className }: { className?: string }) {
         }}
         className="h-9 min-w-0 cursor-pointer rounded-sm bg-background text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <option value="en" lang="en">
-          English
-        </option>
-        <option value="zh-CN" lang="zh-CN">
-          简体中文
-        </option>
+        {Object.entries(languages).map(([code, name]) => (
+          <option key={code} value={code} lang={code}>
+            {name}
+          </option>
+        ))}
       </select>
     </label>
   );

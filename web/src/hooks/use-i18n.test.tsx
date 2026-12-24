@@ -1,8 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { Calendar } from "@/components/ui/calendar";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { I18nProvider, useI18n } from "@/hooks/use-i18n";
-import { chineseMessages, LOCALE_STORAGE_KEY, translate } from "@/i18n";
+import {
+  chineseMessages,
+  italianMessages,
+  LOCALE_STORAGE_KEY,
+  translate,
+} from "@/i18n";
 
 function Example() {
   const { t, formatDate } = useI18n();
@@ -44,6 +50,38 @@ afterEach(() => {
 });
 
 describe("interface language", () => {
+  it("persists Italian and formats dates in Italian", () => {
+    const view = renderExample();
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "it" } });
+    view.unmount();
+    renderExample();
+    expect(screen.getByRole("combobox", { name: "Lingua" })).toHaveValue("it");
+    expect(document.documentElement.lang).toBe("it");
+    expect(screen.getByText("19 novembre 2025")).toBeVisible();
+    expect(translate("it", "Unknown {name}", { name: "Files" })).toBe(
+      "Unknown Files",
+    );
+  });
+
+  it("uses Italian numbers, date-fns and calendar navigation", () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, "it");
+    function Formats() {
+      const { formatNumber, dateLocale } = useI18n();
+      return (
+        <>
+          <p>{formatNumber(12345.6)}</p>
+          <p>{dateLocale.localize.month(10)}</p>
+          <Calendar defaultMonth={new Date(2025, 10, 1)} />
+        </>
+      );
+    }
+    render(<I18nProvider><Formats /></I18nProvider>);
+    expect(screen.getByText("12.345,6")).toBeVisible();
+    expect(screen.getByText("novembre")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Vai al mese successivo" }));
+    expect(screen.getByText("dicembre 2025")).toBeVisible();
+  });
+
   it("defaults to English and restores the selected language on a fresh render", () => {
     const { unmount } = renderExample();
     expect(screen.getByText("Files")).toBeVisible();
@@ -110,12 +148,21 @@ describe("translation catalog", () => {
     expect(translate("zh-CN", "constructor")).toBe("constructor");
   });
 
-  it("keeps named placeholders in every translated template", () => {
-    const placeholders = (text: string) =>
-      [...new Set(text.match(/\{\w+\}/g) ?? [])].sort();
-    for (const [source, translated] of Object.entries(chineseMessages)) {
-      expect(translated.trim(), source).not.toBe("");
-      expect(placeholders(translated), source).toEqual(placeholders(source));
-    }
+  it("covers the shared message catalog in Italian", () => {
+    expect(Object.keys(italianMessages).sort()).toEqual(
+      Object.keys(chineseMessages).sort(),
+    );
   });
+
+  it.each([chineseMessages, italianMessages])(
+    "keeps named placeholders in every translated template",
+    (catalog) => {
+      const placeholders = (text: string) =>
+        [...new Set(text.match(/\{\w+\}/g) ?? [])].sort();
+      for (const [source, translated] of Object.entries(catalog)) {
+        expect(translated.trim(), source).not.toBe("");
+        expect(placeholders(translated), source).toEqual(placeholders(source));
+      }
+    },
+  );
 });
