@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAdminSession } from "@/hooks/use-admin-session";
 import { DotmTriangle2 } from "@/components/ui/dotm-triangle-2";
+import ThemeToggleButton from "@/components/theme-toggle-button";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { useI18n } from "@/hooks/use-i18n";
 
@@ -76,8 +77,9 @@ export function AdminAuthGate({ children }: { children: ReactNode }) {
     <main className="grid min-h-screen place-items-center bg-muted/30 px-4">
       <Card className="w-full max-w-md">
         <CardHeader>
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <LanguageSwitcher />
+            <ThemeToggleButton />
           </div>
           <div className="flex justify-center pb-2">
             <Image
