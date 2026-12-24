@@ -182,7 +182,7 @@ jobs:
           fi
 
       - name: Upload TDLib artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ${{ inputs.platform == 'linux_amd64' && 'tdlib-linux-amd64' || inputs.platform == 'linux_arm64' && 'tdlib-linux-arm64' || 'tdlib-macos-silicon' }}
           path: tdlib/${{ inputs.platform }}
