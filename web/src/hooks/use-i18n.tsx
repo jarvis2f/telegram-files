@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { enUS, zhCN } from "date-fns/locale";
+import { enUS, it, zhCN } from "date-fns/locale";
 import {
   formatLocalizedDate,
   isLocale,
@@ -29,7 +29,7 @@ function createFormatters(locale: Locale) {
     ) => formatLocalizedDate(locale, value, options),
     formatNumber: (value: number, options?: Intl.NumberFormatOptions) =>
       new Intl.NumberFormat(locale, options).format(value),
-    dateLocale: locale === "zh-CN" ? zhCN : enUS,
+    dateLocale: { en: enUS, it, "zh-CN": zhCN }[locale],
   };
 }
 

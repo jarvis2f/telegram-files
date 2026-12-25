@@ -12,7 +12,6 @@ import {
   getDefaultClassNames,
 } from "react-day-picker";
 
-import { zhCN } from "react-day-picker/locale";
 import { useI18n } from "@/hooks/use-i18n";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -30,10 +29,10 @@ function Calendar({
 }: React.ComponentProps<typeof DayPicker> & {
   buttonVariant?: React.ComponentProps<typeof Button>["variant"];
 }) {
-  const { locale, t, formatDate } = useI18n();
+  const { locale, dateLocale, t, formatDate } = useI18n();
   const defaultClassNames = getDefaultClassNames();
   const localizedLabels: React.ComponentProps<typeof DayPicker>["labels"] =
-    locale === "zh-CN"
+    locale !== "en"
       ? {
           labelNext: () => t("Go to the Next Month"),
           labelPrevious: () => t("Go to the Previous Month"),
@@ -53,7 +52,7 @@ function Calendar({
 
   return (
     <DayPicker
-      locale={locale === "zh-CN" ? zhCN : undefined}
+      locale={dateLocale}
       labels={localizedLabels}
       showOutsideDays={showOutsideDays}
       className={cn(
@@ -65,7 +64,7 @@ function Calendar({
       captionLayout={captionLayout}
       formatters={{
         formatMonthDropdown: (date) =>
-          date.toLocaleString(locale === "zh-CN" ? locale : "default", {
+          date.toLocaleString(locale, {
             month: "short",
           }),
         ...formatters,
