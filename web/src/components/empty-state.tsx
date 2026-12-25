@@ -1,3 +1,4 @@
+import ThemeToggleButton from "@/components/theme-toggle-button";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { useI18n } from "@/hooks/use-i18n";
 import {
@@ -74,8 +75,9 @@ export function EmptyState({
 
   return (
     <div className="container mx-auto px-4 py-6">
-      <div className="mb-2 flex items-center justify-end gap-2">
+      <div className="mb-2 flex flex-wrap items-center justify-end gap-2">
         <LanguageSwitcher />
+        <ThemeToggleButton />
         <PlatformBindingShortcut />
         <TooltipWrapper content={t("Log out")}>
           <Button

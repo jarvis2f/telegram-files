@@ -120,6 +120,7 @@ test("supports the local-network first-administrator bootstrap flow", async ({
   await expect(
     page.getByText("Create the first administrator", { exact: true }),
   ).toBeVisible();
+  await expect(page.getByRole("button", { name: /Switch to .* mode/ })).toBeVisible();
   await page.getByLabel("One-time bootstrap code").fill("local-bootstrap-code");
   await page.getByLabel("Username").fill("admin");
   await page.getByLabel("Password").fill("correct-horse-battery-staple");
@@ -170,3 +171,39 @@ test("remembers Simplified Chinese across reload, login, and logout", async ({
     page.getByText("Administrator sign in", { exact: true }),
   ).toBeVisible();
 });
+
+for (const configured of [false, true]) {
+  test(`mobile theme controls before sign-in and with ${configured ? "one account" : "no accounts"}`, async ({
+    page,
+    csrfToken: _csrfToken,
+  }) => {
+    await installApi(page, { bootstrapRequired: false });
+    if (configured) {
+      await page.route("http://localhost:8080/telegrams", (route) =>
+        json(route, 200, [{ id: "1", name: "Example", status: "inactive" }]),
+      );
+    }
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto("/");
+    const language = page.getByRole("combobox", { name: "Language" });
+    await language.focus();
+    await page.keyboard.press("Tab");
+    const dark = page.getByRole("button", { name: "Switch to dark mode" });
+    await expect(dark).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("html")).toHaveClass(/dark/);
+    await page.reload();
+    await expect(page.locator("html")).toHaveClass(/dark/);
+    await page.getByLabel("Username").fill("admin");
+    await page.getByLabel("Password").fill("correct-horse-battery-staple");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByRole("heading", {
+      name: configured ? "Example" : "No Accounts Found",
+    })).toBeVisible();
+    const light = page.getByRole("button", { name: "Switch to light mode" });
+    await expect(light).toBeInViewport();
+    await light.press("Space");
+    await expect(page.locator("html")).toHaveClass(/light/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}
