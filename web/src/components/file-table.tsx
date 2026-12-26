@@ -8,7 +8,8 @@ import React, {
 } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
-import { SquareChevronLeft, WandSparkles } from "lucide-react";
+import { LayoutGrid, List, SquareChevronLeft, WandSparkles } from "lucide-react";
+import { FileGallery } from "@/components/file-gallery";
 import { useFiles } from "@/hooks/use-files";
 import {
   getRowHeightPX,
@@ -146,6 +147,10 @@ export function FileTable({
   const [rowHeight, setRowHeight] = useRowHeightLocalStorage(
     "telegramFileList",
     "m",
+  );
+  const [desktopLayout, setDesktopLayout] = useLocalStorage<"table" | "gallery">(
+    "telegramDesktopFileLayout",
+    "table",
   );
   const useFilesProps = useFiles(accountId, chatId, messageThreadId, link);
   const {
@@ -313,24 +318,66 @@ export function FileTable({
             </>
           )}
         </div>
-        <div className="hidden items-center gap-4 md:flex">
-          <span className="text-sm text-muted-foreground">
+        <div className="hidden items-center gap-3 md:flex">
+          <span className="text-xs text-muted-foreground tabular-nums">
             {totalCount === undefined
               ? t("Loaded {count}", { count: loadedCount })
               : t("Loaded {count} / {total}", { count: loadedCount, total: totalCount })}
           </span>
-          <TableColumnFilter
-            columns={columns}
-            onColumnConfigChange={(nextColumns) => {
-              setColumnPreferences(
-                nextColumns.map(({ id, isVisible }) => ({ id, isVisible })),
-              );
-            }}
-          />
-          <TableRowHeightSwitch
-            rowHeight={rowHeight}
-            setRowHeightAction={setRowHeight}
-          />
+          <div
+            className="inline-flex items-center rounded-md border border-border bg-muted/60 p-0.5"
+            role="group"
+            aria-label={t("Layout")}
+          >
+            <TooltipWrapper content={t("Table view")}>
+              <button
+                type="button"
+                aria-label={t("Table view")}
+                aria-pressed={desktopLayout === "table"}
+                onClick={() => setDesktopLayout("table")}
+                className={cn(
+                  "flex h-7 w-7 items-center justify-center rounded-sm transition-colors",
+                  desktopLayout === "table"
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <List className="h-3.5 w-3.5" />
+              </button>
+            </TooltipWrapper>
+            <TooltipWrapper content={t("Gallery view")}>
+              <button
+                type="button"
+                aria-label={t("Gallery view")}
+                aria-pressed={desktopLayout === "gallery"}
+                onClick={() => setDesktopLayout("gallery")}
+                className={cn(
+                  "flex h-7 w-7 items-center justify-center rounded-sm transition-colors",
+                  desktopLayout === "gallery"
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+              </button>
+            </TooltipWrapper>
+          </div>
+          {desktopLayout === "table" && (
+            <>
+              <TableColumnFilter
+                columns={columns}
+                onColumnConfigChange={(nextColumns) => {
+                  setColumnPreferences(
+                    nextColumns.map(({ id, isVisible }) => ({ id, isVisible })),
+                  );
+                }}
+              />
+              <TableRowHeightSwitch
+                rowHeight={rowHeight}
+                setRowHeightAction={setRowHeight}
+              />
+            </>
+          )}
         </div>
       </div>
       {currentViewFile && (
@@ -345,7 +392,7 @@ export function FileTable({
           {...useFilesProps}
         />
       )}
-      <div className="h-[calc(100vh-13rem)] space-y-4 overflow-hidden">
+      <div className="h-[calc(100vh-9.5rem)] space-y-4 overflow-hidden">
         <FileBatchControl
           files={files}
           selectedFiles={selectedFiles}
@@ -354,43 +401,45 @@ export function FileTable({
         />
 
         <div
-          className="no-scrollbar relative h-full overflow-auto rounded-md border"
+          className="no-scrollbar relative h-full overflow-auto rounded-lg border bg-card"
           ref={tableParentRef}
           onScroll={maybeLoadMore}
         >
-          <div className="sticky top-0 z-20 flex h-10 items-center border-b bg-background/90 text-sm text-muted-foreground backdrop-blur-sm">
-            <div className="w-[30px] text-center">
-              <Checkbox
-                aria-label={t("Select all files")}
-                checked={selectedFiles.size === files.length}
-                onCheckedChange={handleSelectAll}
-              />
+          {desktopLayout === "table" && (
+            <div className="sticky top-0 z-20 flex h-10 items-center border-b bg-muted/60 text-xs font-medium text-muted-foreground backdrop-blur-sm">
+              <div className="w-[30px] text-center">
+                <Checkbox
+                  aria-label={t("Select all files")}
+                  checked={files.length > 0 && selectedFiles.size === files.length}
+                  onCheckedChange={handleSelectAll}
+                />
+              </div>
+              {columns.map((col) =>
+                col.isVisible ? (
+                  <div
+                    key={col.id}
+                    suppressHydrationWarning
+                    className={cn(
+                      col.className ?? "",
+                      col.id === "content" ? dynamicClass.contentCell : "",
+                    )}
+                  >
+                    {col.tooltip ? (
+                      <TooltipWrapper content={col.tooltip}>
+                        <span className="cursor-help border-b border-dotted border-muted-foreground/60">
+                          {col.label}
+                        </span>
+                      </TooltipWrapper>
+                    ) : (
+                      col.label
+                    )}
+                  </div>
+                ) : null,
+              )}
             </div>
-            {columns.map((col) =>
-              col.isVisible ? (
-                <div
-                  key={col.id}
-                  suppressHydrationWarning
-                  className={cn(
-                    col.className ?? "",
-                    col.id === "content" ? dynamicClass.contentCell : "",
-                  )}
-                >
-                  {col.tooltip ? (
-                    <TooltipWrapper content={col.tooltip}>
-                      <span className="cursor-help border-b border-dotted border-muted-foreground/60">
-                        {col.label}
-                      </span>
-                    </TooltipWrapper>
-                  ) : (
-                    col.label
-                  )}
-                </div>
-              ) : null,
-            )}
-          </div>
+          )}
           {size === 1 && isLoading && (
-            <div className="sticky left-1/2 top-0 z-10 flex h-full w-full items-center justify-center bg-accent">
+            <div className="sticky left-1/2 top-0 z-10 flex h-full w-full items-center justify-center bg-muted/40">
               <DotmTriangle2
                 size={32}
                 dotSize={4}
@@ -402,47 +451,64 @@ export function FileTable({
               />
             </div>
           )}
-          <div className="h-full">
-            <div
-              className={cn("relative w-full")}
-              style={{ height: `${rowVirtual.getTotalSize()}px` }}
-            >
-              {files.length !== 0 &&
-                virtualItems.map((virtualRow) => {
-                  const file = files[virtualRow.index]!;
-                  return (
-                    <FileRow
-                      index={virtualRow.index}
-                      className={cn(
-                        "absolute left-0 top-0 flex w-full items-center",
-                      )}
-                      style={{
-                        height: `${virtualRow.size}px`,
-                        transform: `translateY(${virtualRow.start}px)`,
-                      }}
-                      ref={rowVirtual.measureElement}
-                      file={file}
-                      updateField={updateField}
-                      checked={selectedFiles.has(file.id)}
-                      onCheckedChange={(shiftKey) =>
-                        handleSelectFile(file.id, shiftKey)
-                      }
-                      onFileClick={() => {
-                        setCurrentViewFile(file);
-                        setViewerOpen(true);
-                      }}
-                      properties={{
-                        rowHeight: rowHeight,
-                        dynamicClass,
-                        columns,
-                      }}
-                      key={`${file.messageId}-${file.uniqueId}-${virtualRow.index}`}
-                    />
-                  );
-                })}
+          {desktopLayout === "gallery" ? (
+            <div className="min-h-full">
+              {files.length > 0 && (
+                <FileGallery
+                  files={files}
+                  selectedFiles={selectedFiles}
+                  onSelectFile={handleSelectFile}
+                  onFileClick={(file) => {
+                    setCurrentViewFile(file);
+                    setViewerOpen(true);
+                  }}
+                />
+              )}
+              {!isLoading && files.length === 0 && <FileNotFount />}
             </div>
-            {!isLoading && files.length === 0 && <FileNotFount />}
-          </div>
+          ) : (
+            <div className="h-full">
+              <div
+                className={cn("relative w-full")}
+                style={{ height: `${rowVirtual.getTotalSize()}px` }}
+              >
+                {files.length !== 0 &&
+                  virtualItems.map((virtualRow) => {
+                    const file = files[virtualRow.index]!;
+                    return (
+                      <FileRow
+                        index={virtualRow.index}
+                        className={cn(
+                          "absolute left-0 top-0 flex w-full items-center",
+                        )}
+                        style={{
+                          height: `${virtualRow.size}px`,
+                          transform: `translateY(${virtualRow.start}px)`,
+                        }}
+                        ref={rowVirtual.measureElement}
+                        file={file}
+                        updateField={updateField}
+                        checked={selectedFiles.has(file.id)}
+                        onCheckedChange={(shiftKey) =>
+                          handleSelectFile(file.id, shiftKey)
+                        }
+                        onFileClick={() => {
+                          setCurrentViewFile(file);
+                          setViewerOpen(true);
+                        }}
+                        properties={{
+                          rowHeight: rowHeight,
+                          dynamicClass,
+                          columns,
+                        }}
+                        key={`${file.messageId}-${file.uniqueId}-${virtualRow.index}`}
+                      />
+                    );
+                  })}
+              </div>
+              {!isLoading && files.length === 0 && <FileNotFount />}
+            </div>
+          )}
         </div>
       </div>
     </>
