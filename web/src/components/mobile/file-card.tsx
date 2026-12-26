@@ -44,10 +44,10 @@ export function FileCard({
       ref={ref}
       data-index={index}
       className={cn(
-        "relative overflow-hidden",
+        "relative overflow-hidden border-border bg-card transition-colors",
         isGalleryLayout
           ? "rounded-xl border-white/10 bg-zinc-950 text-white shadow-sm active:scale-[0.99]"
-          : "",
+          : "hover:border-primary/30",
         className,
       )}
       style={style}

@@ -304,8 +304,71 @@ export function FileTable({
               {link}
             </Badge>
           ) : (
-            <>
-              <Badge variant="outline" className="flex h-full bg-accent">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="hidden items-center gap-1 rounded-md border border-border bg-muted/50 p-0.5 lg:flex">
+                {(
+                  [
+                    { value: "media", label: "All" },
+                    { value: "video", label: "Video" },
+                    { value: "photo", label: "Photo" },
+                    { value: "audio", label: "Audio" },
+                    { value: "file", label: "File" },
+                  ] as const
+                ).map((item) => {
+                  const active = filters.type === item.value;
+                  return (
+                    <button
+                      key={item.value}
+                      type="button"
+                      onClick={() =>
+                        handleFilterChange({
+                          ...filters,
+                          type: item.value,
+                        })
+                      }
+                      className={cn(
+                        "rounded-sm px-2.5 py-1 text-xs font-medium transition-colors",
+                        active
+                          ? "bg-background text-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {t(item.label)}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="hidden items-center gap-1 xl:flex">
+                {(
+                  [
+                    { value: "downloading", label: "Downloading" },
+                    { value: "completed", label: "Completed" },
+                  ] as const
+                ).map((item) => {
+                  const active = filters.downloadStatus === item.value;
+                  return (
+                    <button
+                      key={item.value}
+                      type="button"
+                      onClick={() =>
+                        handleFilterChange({
+                          ...filters,
+                          downloadStatus: active ? undefined : item.value,
+                        })
+                      }
+                      className={cn(
+                        "rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+                        active
+                          ? "border-primary/40 bg-primary/10 text-primary"
+                          : "border-border bg-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                      )}
+                    >
+                      {t(item.label)}
+                    </button>
+                  );
+                })}
+              </div>
+              <Badge variant="outline" className="flex h-full bg-accent lg:hidden">
                 {t(filters.type.charAt(0).toUpperCase() + filters.type.slice(1))}
               </Badge>
               <FileFilters
@@ -315,7 +378,7 @@ export function FileTable({
                 onFiltersChange={handleFilterChange}
                 clearFilters={clearFilters}
               />
-            </>
+            </div>
           )}
         </div>
         <div className="hidden items-center gap-3 md:flex">
@@ -454,15 +517,25 @@ export function FileTable({
           {desktopLayout === "gallery" ? (
             <div className="min-h-full">
               {files.length > 0 && (
-                <FileGallery
-                  files={files}
-                  selectedFiles={selectedFiles}
-                  onSelectFile={handleSelectFile}
-                  onFileClick={(file) => {
-                    setCurrentViewFile(file);
-                    setViewerOpen(true);
-                  }}
-                />
+                <>
+                  <div className="sticky top-0 z-20 flex h-9 items-center gap-2 border-b bg-muted/60 px-3 text-xs font-medium text-muted-foreground backdrop-blur-sm">
+                    <Checkbox
+                      aria-label={t("Select all files")}
+                      checked={files.length > 0 && selectedFiles.size === files.length}
+                      onCheckedChange={handleSelectAll}
+                    />
+                    <span>{t("Select all files")}</span>
+                  </div>
+                  <FileGallery
+                    files={files}
+                    selectedFiles={selectedFiles}
+                    onSelectFile={handleSelectFile}
+                    onFileClick={(file) => {
+                      setCurrentViewFile(file);
+                      setViewerOpen(true);
+                    }}
+                  />
+                </>
               )}
               {!isLoading && files.length === 0 && <FileNotFount />}
             </div>

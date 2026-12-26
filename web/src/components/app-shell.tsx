@@ -29,6 +29,7 @@ import { useLocalStorage } from "@/hooks/use-local-storage";
 import { PlatformTelegramIcon } from "@/components/platform-telegram-icon";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import ThemeToggleButton from "@/components/theme-toggle-button";
+import { SettingsDialog } from "@/components/settings-dialog";
 import { TooltipWrapper } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -162,7 +163,7 @@ export function AppShell({
               </Link>
             );
             return isCompact ? (
-              <TooltipWrapper key={item.href} content={item.label}>
+              <TooltipWrapper key={item.href} content={item.label} side="right">
                 {linkEl}
               </TooltipWrapper>
             ) : (
@@ -190,6 +191,12 @@ export function AppShell({
                   ? `${getApiUrl()}/telegram/${account.id}/avatar`
                   : undefined;
 
+                const statusDotClass = account.sleeping
+                  ? "bg-amber-500"
+                  : account.status === "active"
+                    ? "bg-emerald-500"
+                    : "bg-muted-foreground/50";
+
                 const accountLink = (
                   <Link
                     key={account.id}
@@ -205,12 +212,21 @@ export function AppShell({
                         : "text-sidebar-foreground/80 hover:bg-muted/70 hover:text-foreground",
                     )}
                   >
-                    <Avatar className="h-5 w-5 shrink-0 border border-border/60">
-                      {avatarSrc && <AvatarImage src={avatarSrc} alt={displayName} />}
-                      <AvatarFallback className="text-[10px]">
-                        <UserCircle2 className="h-3.5 w-3.5" />
-                      </AvatarFallback>
-                    </Avatar>
+                    <div className="relative shrink-0">
+                      <Avatar className="h-5 w-5 border border-border/60">
+                        {avatarSrc && <AvatarImage src={avatarSrc} alt={displayName} />}
+                        <AvatarFallback className="text-[10px]">
+                          <UserCircle2 className="h-3.5 w-3.5" />
+                        </AvatarFallback>
+                      </Avatar>
+                      <span
+                        className={cn(
+                          "absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full ring-2 ring-sidebar",
+                          statusDotClass,
+                        )}
+                        aria-hidden="true"
+                      />
+                    </div>
                     {!isCompact && (
                       <span className="truncate">{displayName}</span>
                     )}
@@ -218,7 +234,11 @@ export function AppShell({
                 );
 
                 return isCompact ? (
-                  <TooltipWrapper key={account.id} content={displayName}>
+                  <TooltipWrapper
+                    key={account.id}
+                    content={displayName}
+                    side="right"
+                  >
                     {accountLink}
                   </TooltipWrapper>
                 ) : (
@@ -241,14 +261,15 @@ export function AppShell({
       >
         <div
           className={cn(
-            "flex items-center gap-1",
+            "flex items-center gap-0.5",
             isCompact && "flex-col",
           )}
         >
+          <SettingsDialog />
           <LanguageSwitcher />
           <ThemeToggleButton />
         </div>
-        <TooltipWrapper content={t("Log out")}>
+        <TooltipWrapper content={t("Log out")} side={isCompact ? "right" : "top"}>
           <Button
             type="button"
             variant="ghost"

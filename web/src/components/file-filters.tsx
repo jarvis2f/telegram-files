@@ -86,7 +86,7 @@ const SearchFilter = ({
           <Button
             variant="ghost"
             size="icon"
-            className="absolute right-2 top-1/2 h-6 w-6 -translate-y-1/2 rounded-full text-gray-500 transition-all duration-200 hover:scale-110 hover:bg-gray-100 hover:text-gray-800"
+            className="absolute right-2 top-1/2 h-6 w-6 -translate-y-1/2 rounded-full text-muted-foreground transition-all duration-200 hover:scale-110 hover:bg-muted hover:text-foreground"
             aria-label={t("Clear search")}
             onClick={() => handleChange("")}
           >
@@ -178,7 +178,7 @@ const DateFilter = ({ dateType, dateRange, onChange }: DateFilterProps) => {
           >
             <CalendarRange className="mr-2 h-4 w-4" />
             <span className="flex-1">{getDisplayText()}</span>
-            <span className="ml-2 rounded bg-zinc-100 px-2 py-0.5 text-xs text-zinc-600">
+            <span className="ml-2 rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">
               {localType === "downloaded" ? t("Download") : t("Sent")}
             </span>
           </Button>
@@ -431,7 +431,7 @@ const SizeFilter = ({ sizeRange, sizeUnit, onChange }: SizeFilterProps) => {
       </div>
 
       {isExpanded && (
-        <div className="space-y-4 rounded-lg border bg-card p-3.5 shadow-sm transition-all dark:border-zinc-800">
+        <div className="space-y-4 rounded-lg border border-border bg-card p-3.5 shadow-sm transition-all">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-muted-foreground">
               {t("Filter Options")}
@@ -440,7 +440,7 @@ const SizeFilter = ({ sizeRange, sizeUnit, onChange }: SizeFilterProps) => {
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-7 w-7 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
+                className="h-7 w-7 text-muted-foreground hover:text-foreground"
                 title={t("Reset file size filter")}
                 onClick={handleReset}
               >

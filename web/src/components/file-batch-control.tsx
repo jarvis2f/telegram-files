@@ -434,7 +434,7 @@ function ControlButton({
                       {t("Files to process")}
                     </span>
                   </div>
-                  <div className="flex items-center bg-white p-4 dark:bg-background">
+                  <div className="flex items-center bg-card p-4">
                     <div className="mr-3 flex h-8 w-8 items-center justify-center rounded-full bg-green-100 dark:bg-green-900/30">
                       <span className="text-sm font-semibold text-green-700 dark:text-green-300">
                         {validCount}
@@ -459,7 +459,7 @@ function ControlButton({
                       {t("Files that will be skipped")}
                     </span>
                   </div>
-                  <div className="flex items-center bg-white p-4 dark:bg-background">
+                  <div className="flex items-center bg-card p-4">
                     <div className="mr-3 flex h-8 w-8 items-center justify-center rounded-full bg-red-100 dark:bg-red-900/30">
                       <span className="text-sm font-semibold text-red-700 dark:text-red-300">
                         {invalidCount}

@@ -32,15 +32,17 @@ TooltipContent.displayName = TooltipPrimitive.Content.displayName;
 const TooltipWrapper = ({
   content,
   children,
+  side,
 }: {
   content: React.ReactNode;
   children: React.ReactNode;
+  side?: React.ComponentPropsWithoutRef<typeof TooltipPrimitive.Content>["side"];
 }) => {
   return (
     <TooltipProvider>
       <Tooltip>
         <TooltipTrigger asChild>{children}</TooltipTrigger>
-        <TooltipContent>{content}</TooltipContent>
+        <TooltipContent side={side}>{content}</TooltipContent>
       </Tooltip>
     </TooltipProvider>
   );

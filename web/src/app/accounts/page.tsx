@@ -9,7 +9,6 @@ import ParseLinkButton from "@/components/parse-link";
 import AccountSelect from "@/components/account-select";
 import ChatSelect from "@/components/chat-select";
 import AutomationDialog from "@/components/automation-dialog";
-import { SettingsDialog } from "@/components/settings-dialog";
 import { PlatformBindingShortcut } from "@/components/platform-binding-shortcut";
 import { useTelegramAccount } from "@/hooks/use-telegram-account";
 import { useI18n } from "@/hooks/use-i18n";
@@ -41,7 +40,6 @@ export default function AccountPage() {
         <div className="flex items-center gap-1.5">
           {!messageThreadId && <AutomationDialog />}
           <PlatformBindingShortcut />
-          <SettingsDialog />
         </div>
       }
       contentClassName="p-4 md:p-5"
