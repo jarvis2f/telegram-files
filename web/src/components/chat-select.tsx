@@ -135,10 +135,10 @@ export default function ChatSelect({ disabled }: { disabled: boolean }) {
         <CommandGroup>
           {chats.map((chat) => (
             <CommandItem
-              key={chat.id}
-              value={chat.id}
-              onSelect={(currentValue) => {
-                handleChatChange(currentValue);
+              key={String(chat.id)}
+              value={String(chat.id)}
+              onSelect={() => {
+                handleChatChange(String(chat.id));
                 setOpen(false);
               }}
               className="px-2 py-2"
@@ -173,7 +173,9 @@ export default function ChatSelect({ disabled }: { disabled: boolean }) {
               <Check
                 className={cn(
                   "ml-auto shrink-0",
-                  selectedChat?.id === chat.id ? "opacity-100" : "opacity-0",
+                    String(selectedChat?.id) === String(chat.id)
+                      ? "opacity-100"
+                      : "opacity-0",
                 )}
               />
             </CommandItem>

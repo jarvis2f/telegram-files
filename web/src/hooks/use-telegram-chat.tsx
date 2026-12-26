@@ -54,7 +54,7 @@ export const TelegramChatProvider: React.FC<TelegramChatProviderProps> = ({
 
   const chat = useMemo(
     () =>
-      chats?.find((c) => c.id === chatId) ??
+      chats?.find((c) => String(c.id) === chatId) ??
       (accountId && chatId === accountId
         ? { id: accountId, name: "Saved Messages", type: "private" as const }
         : undefined),
@@ -65,7 +65,7 @@ export const TelegramChatProvider: React.FC<TelegramChatProviderProps> = ({
     if (newChatId === chatId) {
       return;
     }
-    const chat = chats?.find((c) => c.id === newChatId);
+    const chat = chats?.find((c) => String(c.id) === newChatId);
     if (!chat) {
       toast({ variant: "error", description: "Failed to switch chat" });
       return;
