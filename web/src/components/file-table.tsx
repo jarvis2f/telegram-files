@@ -338,7 +338,7 @@ export function FileTable({
                   );
                 })}
               </div>
-              <div className="hidden items-center gap-1 xl:flex">
+              <div className="hidden items-center gap-1 md:flex">
                 {(
                   [
                     { value: "downloading", label: "Downloading" },

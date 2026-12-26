@@ -34,7 +34,6 @@ import { TooltipWrapper } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { getApiUrl } from "@/lib/api";
 
 interface AppShellProps {
   title?: React.ReactNode;
@@ -188,7 +187,7 @@ export function AppShell({
                 const displayName =
                   account.name || account.phoneNumber || account.id;
                 const avatarSrc = account.avatar
-                  ? `${getApiUrl()}/telegram/${account.id}/avatar`
+                  ? `data:image/jpeg;base64,${account.avatar}`
                   : undefined;
 
                 const statusDotClass = account.sleeping
@@ -292,7 +291,7 @@ export function AppShell({
       <aside
         className={cn(
           "sticky top-0 hidden h-screen shrink-0 border-r border-sidebar-border bg-sidebar transition-[width] duration-200 md:block",
-          collapsed ? "w-14" : "w-56",
+          collapsed ? "w-14" : "w-60",
         )}
       >
         {renderSidebarContent(collapsed)}

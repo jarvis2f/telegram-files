@@ -41,19 +41,22 @@ export function AccountList({ accounts, onSelectAccount }: AccountListProps) {
                 <div className="mb-2 flex items-center justify-between">
                   <h3 className="font-semibold">{account.name}</h3>
                   <Badge
-                    variant={
-                      account.status === "active" && !account.sleeping
-                        ? "default"
-                        : "secondary"
+                    variant="outline"
+                    className={
+                      account.sleeping
+                        ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                        : account.status === "active"
+                          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                          : "border-border bg-muted text-muted-foreground"
                     }
                   >
                     <Circle
-                      className={`mr-1 h-2 w-2 ${
+                      className={`mr-1 h-2 w-2 fill-current ${
                         account.sleeping
                           ? "text-amber-500"
                           : account.status === "active"
-                            ? "text-green-500"
-                            : "text-gray-500"
+                            ? "text-emerald-500"
+                            : "text-muted-foreground"
                       }`}
                     />
                     {t(account.sleeping ? "sleeping" : account.status)}
