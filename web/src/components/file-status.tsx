@@ -18,27 +18,32 @@ import { useI18n } from "@/hooks/use-i18n";
 export const DOWNLOAD_STATUS = {
   idle: {
     icon: Clock,
-    className: "bg-gray-100 text-gray-600",
+    className:
+      "border border-border bg-muted/80 text-muted-foreground hover:bg-muted",
     text: "Idle",
   },
   downloading: {
     icon: Download,
-    className: "bg-blue-100 text-blue-600",
+    className:
+      "border border-sky-500/25 bg-sky-500/10 text-sky-700 hover:bg-sky-500/15 dark:border-sky-400/25 dark:bg-sky-400/15 dark:text-sky-300",
     text: "Downloading",
   },
   paused: {
     icon: Pause,
-    className: "bg-yellow-100 text-yellow-600",
+    className:
+      "border border-amber-500/25 bg-amber-500/10 text-amber-700 hover:bg-amber-500/15 dark:border-amber-400/25 dark:bg-amber-400/15 dark:text-amber-300",
     text: "Paused",
   },
   completed: {
     icon: CheckCircle2,
-    className: "bg-green-100 text-green-600",
+    className:
+      "border border-emerald-500/25 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/15 dark:border-emerald-400/25 dark:bg-emerald-400/15 dark:text-emerald-300",
     text: "Completed",
   },
   error: {
     icon: XCircle,
-    className: "bg-red-100 text-red-600",
+    className:
+      "border border-red-500/25 bg-red-500/10 text-red-700 hover:bg-red-500/15 dark:border-red-400/25 dark:bg-red-400/15 dark:text-red-300",
     text: "Error",
   },
 };
@@ -46,22 +51,26 @@ export const DOWNLOAD_STATUS = {
 export const TRANSFER_STATUS = {
   idle: {
     icon: Clock,
-    className: "bg-gray-100 text-gray-600",
+    className:
+      "border border-border bg-muted/80 text-muted-foreground hover:bg-muted",
     text: "Idle",
   },
   transferring: {
     icon: FolderSync,
-    className: "bg-blue-100 text-blue-600",
+    className:
+      "border border-sky-500/25 bg-sky-500/10 text-sky-700 hover:bg-sky-500/15 dark:border-sky-400/25 dark:bg-sky-400/15 dark:text-sky-300",
     text: "Transferring",
   },
   completed: {
     icon: CheckCircle2,
-    className: "bg-green-100 text-green-600",
+    className:
+      "border border-emerald-500/25 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/15 dark:border-emerald-400/25 dark:bg-emerald-400/15 dark:text-emerald-300",
     text: "Transferred",
   },
   error: {
     icon: XCircle,
-    className: "bg-red-100 text-red-600",
+    className:
+      "border border-red-500/25 bg-red-500/10 text-red-700 hover:bg-red-500/15 dark:border-red-400/25 dark:bg-red-400/15 dark:text-red-300",
     text: "Transfer Error",
   },
 };

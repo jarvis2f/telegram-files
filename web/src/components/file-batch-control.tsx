@@ -222,8 +222,8 @@ export default function FileBatchControl({
   return (
     <>
       {selectedFiles.size > 0 && (
-        <div className="flex flex-col rounded-lg bg-muted/50 p-4 transition-all duration-300 animate-in slide-in-from-bottom-2 md:flex-row md:items-center md:justify-between">
-          <span className="mb-3 text-sm font-medium md:mb-0">
+        <div className="fixed inset-x-4 bottom-5 z-40 mx-auto flex max-w-4xl flex-col gap-2 rounded-xl border border-border bg-card/95 p-3 shadow-lg backdrop-blur-md transition-all duration-200 animate-in slide-in-from-bottom-4 md:flex-row md:items-center md:justify-between">
+          <span className="text-sm font-medium text-foreground tabular-nums">
             {t(selectedFiles.size === 1 ? "{count} file selected" : "{count} files selected", { count: selectedFiles.size })}
           </span>
           <div className="flex flex-wrap gap-2">

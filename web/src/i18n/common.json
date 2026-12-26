@@ -98,5 +98,15 @@
   "private": "私聊",
   "channel": "频道",
   "group": "群组",
-  "Settings updated": "设置已保存"
+  "Settings updated": "设置已保存",
+  "Overview": "总览",
+  "All Files": "全部文件",
+  "Sharing": "共享",
+  "Accounts": "账号",
+  "Navigation": "导航",
+  "Collapse sidebar": "收起侧栏",
+  "Expand sidebar": "展开侧栏",
+  "Open navigation": "打开导航菜单",
+  "Table view": "表格视图",
+  "Gallery view": "画廊视图"
 }
