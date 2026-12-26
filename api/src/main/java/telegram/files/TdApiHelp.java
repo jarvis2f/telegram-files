@@ -304,6 +304,8 @@ public class TdApiHelp {
 
     public static class PhotoHandler extends FileHandler<TdApi.MessagePhoto> {
 
+        private static final String[] PREVIEW_TYPES = {"x", "m"};
+
         public PhotoHandler(TdApi.Message message) {
             super(message);
         }
@@ -366,19 +368,20 @@ public class TdApiHelp {
 
         @Override
         public TdApi.Thumbnail getThumbnail() {
-            TdApi.PhotoSize[] sizes = content.photo.sizes;
+            return thumbnailFromPhoto(content.photo);
+        }
+
+        static TdApi.Thumbnail thumbnailFromPhoto(TdApi.Photo photo) {
+            if (photo == null) {
+                return null;
+            }
+            TdApi.PhotoSize[] sizes = photo.sizes;
             if (sizes == null || sizes.length == 0) {
                 return null;
             }
             TdApi.PhotoSize fullSize = sizes[sizes.length - 1];
-            // Prefer the ~320px "m" box: crisp enough for a preview yet small (~10-30KB).
-            TdApi.PhotoSize preview = null;
-            for (TdApi.PhotoSize size : sizes) {
-                if ("m".equals(size.type)) {
-                    preview = size;
-                    break;
-                }
-            }
+            // Prefer the ~800px "x" box for crisp gallery previews, then fall back to ~320px "m".
+            TdApi.PhotoSize preview = selectPreviewSize(sizes);
             // Otherwise fall back to the smallest available size.
             if (preview == null) {
                 preview = sizes[0];
@@ -393,6 +396,17 @@ public class TdApiHelp {
                 return null;
             }
             return new TdApi.Thumbnail(new TdApi.ThumbnailFormatJpeg(), preview.width, preview.height, preview.photo);
+        }
+
+        static TdApi.PhotoSize selectPreviewSize(TdApi.PhotoSize[] sizes) {
+            for (String preferredType : PREVIEW_TYPES) {
+                for (TdApi.PhotoSize size : sizes) {
+                    if (preferredType.equals(size.type)) {
+                        return size;
+                    }
+                }
+            }
+            return null;
         }
     }
 
@@ -461,7 +475,8 @@ public class TdApiHelp {
 
         @Override
         public TdApi.Thumbnail getThumbnail() {
-            return content.video.thumbnail;
+            TdApi.Thumbnail coverThumbnail = PhotoHandler.thumbnailFromPhoto(content.cover);
+            return coverThumbnail == null ? content.video.thumbnail : coverThumbnail;
         }
     }
 

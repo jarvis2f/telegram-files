@@ -48,11 +48,13 @@ public class FileRepositoryImpl extends AbstractSqlRepository implements FileRep
                                                 size, downloaded_size,
                                                 type, mime_type,
                                                 file_name, thumbnail, thumbnail_unique_id, caption, extra, local_path,
-                                                download_status, start_date, transfer_status, tags, thread_chat_id, message_thread_id, reaction_count)
+                                                download_status, start_date, transfer_status, tags, thread_chat_id, message_thread_id, reaction_count,
+                                                original_deleted)
                         values (#{id}, #{unique_id}, #{telegram_id}, #{chat_id}, #{message_id}, #{media_album_id}, #{date},
                                 #{has_sensitive_content}, #{size}, #{downloaded_size}, #{type},
                                 #{mime_type}, #{file_name}, #{thumbnail}, #{thumbnail_unique_id}, #{caption}, #{extra}, #{local_path},
-                                #{download_status}, #{start_date}, #{transfer_status}, #{tags}, #{thread_chat_id}, #{message_thread_id}, #{reaction_count})
+                                #{download_status}, #{start_date}, #{transfer_status}, #{tags}, #{thread_chat_id}, #{message_thread_id}, #{reaction_count},
+                                #{original_deleted})
                         """)
                 .mapFrom(FileRecord.PARAM_MAPPER)
                 .execute(fileRecord)
@@ -768,6 +770,32 @@ public class FileRepositoryImpl extends AbstractSqlRepository implements FileRep
                 .execute(Map.of("uniqueId", uniqueId, "tags", tags))
                 .onFailure(err -> log.error("Failed to update file record: %s".formatted(err.getMessage())))
                 .mapEmpty();
+    }
+
+    @Override
+    public Future<List<FileRecord>> markOriginalDeleted(long telegramId, long chatId, long[] messageIds) {
+        if (messageIds == null || messageIds.length == 0) {
+            return Future.succeededFuture(List.of());
+        }
+        String placeholders = IntStream.range(0, messageIds.length)
+                .mapToObj(i -> "#{messageId" + i + "}")
+                .collect(Collectors.joining(","));
+        Map<String, Object> params = new HashMap<>();
+        params.put("telegramId", telegramId);
+        params.put("chatId", chatId);
+        for (int i = 0; i < messageIds.length; i++) {
+            params.put("messageId" + i, messageIds[i]);
+        }
+        String where = "telegram_id = #{telegramId} AND chat_id = #{chatId} "
+                + "AND message_id IN (" + placeholders + ") AND type != 'thumbnail'";
+        return SqlTemplate.forQuery(sqlClient, "SELECT * FROM file_record WHERE " + where)
+                .mapTo(FileRecord.ROW_MAPPER)
+                .execute(params)
+                .map(IterUtil::toList)
+                .compose(records -> SqlTemplate.forUpdate(sqlClient,
+                                "UPDATE file_record SET original_deleted = TRUE WHERE " + where)
+                        .execute(params)
+                        .map(_ -> records.stream().map(record -> record.withOriginalDeleted(true)).toList()));
     }
 
     @Override

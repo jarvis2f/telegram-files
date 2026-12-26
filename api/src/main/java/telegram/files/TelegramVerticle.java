@@ -157,6 +157,7 @@ public class TelegramVerticle extends AbstractVerticle {
         telegramUpdateHandler.setOnChatUpdated(telegramChats::onChatUpdated);
         telegramUpdateHandler.setOnMessageReceived(this::onMessageReceived);
         telegramUpdateHandler.setOnConnectionStateUpdated(this::onConnectionStateUpdated);
+        telegramUpdateHandler.setOnMessagesDeleted(this::onMessagesDeleted);
 
         tdlibClient.initialize(telegramUpdateHandler, this::handleException, this::handleException);
     }
@@ -294,22 +295,39 @@ public class TelegramVerticle extends AbstractVerticle {
             }
             client.execute(new TdApi.GetMe())
                     .onSuccess(user -> {
-                        JsonObject result = new JsonObject()
-                                .put("id", Convert.toStr(user.id))
-                                .put("name", StrUtil.join(user.firstName, " ", user.lastName))
-                                .put("phoneNumber", user.phoneNumber)
-                                .put("avatar", Base64.encode((byte[]) BeanUtil.getProperty(user, "profilePhoto.minithumbnail.data")))
-                                .put("status", "active")
-                                .put("rootPath", this.rootPath)
-                                .put("isPremium", user.isPremium)
-                                .put("proxy", this.proxyName);
-                        promise.complete(result);
+                        byte[] miniAvatar = (byte[]) BeanUtil.getProperty(user, "profilePhoto.minithumbnail.data");
+                        TdApi.File bigAvatar = user.profilePhoto == null ? null : user.profilePhoto.big;
+                        loadAvatar(bigAvatar, miniAvatar).onSuccess(avatar -> {
+                            JsonObject result = new JsonObject()
+                                    .put("id", Convert.toStr(user.id))
+                                    .put("name", StrUtil.join(user.firstName, " ", user.lastName))
+                                    .put("phoneNumber", user.phoneNumber)
+                                    .put("avatar", avatar)
+                                    .put("status", "active")
+                                    .put("rootPath", this.rootPath)
+                                    .put("isPremium", user.isPremium)
+                                    .put("proxy", this.proxyName);
+                            promise.complete(result);
+                        }).onFailure(promise::fail);
                     })
                     .onFailure(e -> {
                         log.error("[%s] Failed to get telegram account: %s".formatted(this.getRootId(), e.getMessage()));
                         promise.fail(e);
                     });
         });
+    }
+
+    private Future<String> loadAvatar(TdApi.File bigAvatar, byte[] fallback) {
+        String fallbackAvatar = fallback == null ? "" : Base64.encode(fallback);
+        if (bigAvatar == null) {
+            return Future.succeededFuture(fallbackAvatar);
+        }
+        return client.execute(new TdApi.DownloadFile(bigAvatar.id, 32, 0, 0, true))
+                .map(file -> file.local != null && file.local.isDownloadingCompleted
+                        && StrUtil.isNotBlank(file.local.path) && FileUtil.exist(file.local.path)
+                        ? Base64.encode(FileUtil.readBytes(file.local.path))
+                        : fallbackAvatar)
+                .recover(_ -> Future.succeededFuture(fallbackAvatar));
     }
 
     public Future<JsonArray> getChats(Long activatedChatId, String query, boolean archived) {
@@ -1470,6 +1488,43 @@ public class TelegramVerticle extends AbstractVerticle {
                 .put("chatId", message.chatId)
                 .put("messageId", message.id)
         );
+    }
+
+    private void onMessagesDeleted(TdApi.UpdateDeleteMessages update) {
+        if (telegramRecord == null || update.fromCache || update.messageIds == null || update.messageIds.length == 0) {
+            return;
+        }
+        DataVerticle.fileRepository.markOriginalDeleted(telegramRecord.id(), update.chatId, update.messageIds)
+                .onSuccess(records -> records.forEach(record -> {
+                    log.info("[%s] Preserve deleted message media: %s (permanent=%s, fromCache=%s)"
+                            .formatted(getRootId(), record.uniqueId(), update.isPermanent, update.fromCache));
+                    sendEvent(EventPayload.build(EventPayload.TYPE_FILE_STATUS, JsonObject.of(
+                            "fileId", record.id(),
+                            "uniqueId", record.uniqueId(),
+                            "originalDeleted", true
+                    )));
+                    preserveDeletedFile(record);
+                }))
+                .onFailure(error -> log.warn("[%s] Failed to mark deleted message media: %s"
+                        .formatted(getRootId(), error.getMessage())));
+    }
+
+    private void preserveDeletedFile(FileRecord record) {
+        if (record.isDownloadStatus(FileRecord.DownloadStatus.completed)
+                && StrUtil.isNotBlank(record.localPath())
+                && FileUtil.exist(record.localPath())) {
+            return;
+        }
+        client.execute(new TdApi.GetFile(record.id()))
+                .compose(file -> {
+                    if (file.local != null && file.local.isDownloadingCompleted) {
+                        return Future.succeededFuture();
+                    }
+                    return client.execute(new TdApi.AddFileToDownloads(
+                            file.id, record.chatId(), record.messageId(), 32)).mapEmpty();
+                })
+                .onFailure(error -> log.warn("[%s] Deleted media could not be preserved: %s"
+                        .formatted(getRootId(), error.getMessage())));
     }
 
     private Future<Void> syncFileDownloadStatus(TdApi.File file, TdApi.Message message, TdApi.MessageThreadInfo messageThreadInfo) {

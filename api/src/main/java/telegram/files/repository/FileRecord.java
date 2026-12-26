@@ -40,8 +40,20 @@ public record FileRecord(int id, //file id will change
                          String tags,
                          long threadChatId, // Comment thread chat id, if the file has a comment thread
                          long messageThreadId, // The message belongs to the thread.
-                         long reactionCount // The number of reactions to the file, if applicable
+                         long reactionCount, // The number of reactions to the file, if applicable
+                         boolean originalDeleted // Telegram confirmed the source message was deleted
 ) {
+
+    public FileRecord(int id, String uniqueId, long telegramId, long chatId, long messageId, long mediaAlbumId,
+                      int date, boolean hasSensitiveContent, long size, long downloadedSize, String type,
+                      String mimeType, String fileName, String thumbnail, String thumbnailUniqueId, String caption,
+                      String extra, String localPath, String downloadStatus, String transferStatus, long startDate,
+                      Long completionDate, String tags, long threadChatId, long messageThreadId, long reactionCount) {
+        this(id, uniqueId, telegramId, chatId, messageId, mediaAlbumId, date, hasSensitiveContent, size,
+                downloadedSize, type, mimeType, fileName, thumbnail, thumbnailUniqueId, caption, extra, localPath,
+                downloadStatus, transferStatus, startDate, completionDate, tags, threadChatId, messageThreadId,
+                reactionCount, false);
+    }
 
     public enum DownloadStatus {
         idle, downloading, paused, completed, error
@@ -80,6 +92,7 @@ public record FileRecord(int id, //file id will change
                 thread_chat_id      BIGINT,
                 message_thread_id   BIGINT,
                 reaction_count      BIGINT DEFAULT 0,
+                original_deleted    BOOLEAN DEFAULT FALSE,
                 PRIMARY KEY (id, unique_id)
             )
             """;
@@ -122,7 +135,10 @@ public record FileRecord(int id, //file id will change
             MapUtil.entry(new Version("0.2.4"), new String[]{
                     "ALTER TABLE file_record ADD COLUMN reaction_count BIGINT DEFAULT 0;",
             }),
-            MapUtil.entry(new Version("0.4.0"), INDEXES.toArray(String[]::new))
+            MapUtil.entry(new Version("0.4.0"), INDEXES.toArray(String[]::new)),
+            MapUtil.entry(new Version("0.4.3"), new String[]{
+                    "ALTER TABLE file_record ADD COLUMN original_deleted BOOLEAN DEFAULT FALSE;"
+            })
     ));
 
     public static class FileRecordDefinition implements Definition {
@@ -178,7 +194,8 @@ public record FileRecord(int id, //file id will change
                     row.getString("tags"),
                     Objects.requireNonNullElse(row.getLong("thread_chat_id"), 0L),
                     Objects.requireNonNullElse(row.getLong("message_thread_id"), 0L),
-                    row.getLong("reaction_count")
+                    row.getLong("reaction_count"),
+                    Config.isPostgres() ? row.getBoolean("original_deleted") : Convert.toBool(row.getInteger("original_deleted"))
             );
 
     public static TupleMapper<FileRecord> PARAM_MAPPER = TupleMapper.mapper(FileRecord::toMap);
@@ -210,12 +227,13 @@ public record FileRecord(int id, //file id will change
                 MapUtil.entry("tags", r.tags()),
                 MapUtil.entry("thread_chat_id", r.threadChatId()),
                 MapUtil.entry("message_thread_id", r.messageThreadId()),
-                MapUtil.entry("reaction_count", r.reactionCount())
+                MapUtil.entry("reaction_count", r.reactionCount()),
+                MapUtil.entry("original_deleted", r.originalDeleted())
         );
     }
 
     public FileRecord withSourceField(int id, long downloadedSize) {
-        return new FileRecord(id, uniqueId, telegramId, chatId, messageId, mediaAlbumId, date, hasSensitiveContent, size, downloadedSize, type, mimeType, fileName, thumbnail, thumbnailUniqueId, caption, extra, localPath, downloadStatus, transferStatus, startDate, completionDate, tags, threadChatId, messageThreadId, reactionCount);
+        return new FileRecord(id, uniqueId, telegramId, chatId, messageId, mediaAlbumId, date, hasSensitiveContent, size, downloadedSize, type, mimeType, fileName, thumbnail, thumbnailUniqueId, caption, extra, localPath, downloadStatus, transferStatus, startDate, completionDate, tags, threadChatId, messageThreadId, reactionCount, originalDeleted);
     }
 
     public FileRecord withThreadInfo(TdApi.MessageThreadInfo threadInfo) {
@@ -223,7 +241,14 @@ public record FileRecord(int id, //file id will change
             return this;
         }
         return new FileRecord(id, uniqueId, telegramId, chatId, messageId, mediaAlbumId, date, hasSensitiveContent, size, downloadedSize, type, mimeType, fileName, thumbnail, thumbnailUniqueId, caption, extra, localPath, downloadStatus, transferStatus, startDate, completionDate, tags,
-                threadInfo.chatId, threadInfo.messageThreadId, reactionCount);
+                threadInfo.chatId, threadInfo.messageThreadId, reactionCount, originalDeleted);
+    }
+
+    public FileRecord withOriginalDeleted(boolean deleted) {
+        return new FileRecord(id, uniqueId, telegramId, chatId, messageId, mediaAlbumId, date, hasSensitiveContent,
+                size, downloadedSize, type, mimeType, fileName, thumbnail, thumbnailUniqueId, caption, extra,
+                localPath, downloadStatus, transferStatus, startDate, completionDate, tags, threadChatId,
+                messageThreadId, reactionCount, deleted);
     }
 
     public boolean isDownloadStatus(DownloadStatus status) {

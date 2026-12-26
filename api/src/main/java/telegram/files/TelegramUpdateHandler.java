@@ -21,6 +21,8 @@ public class TelegramUpdateHandler implements Client.ResultHandler {
 
     private Consumer<TdApi.Message> onMessageReceived;
 
+    private Consumer<TdApi.UpdateDeleteMessages> onMessagesDeleted;
+
     private Consumer<TdApi.ConnectionState> onConnectionStateUpdated;
 
     @Override
@@ -48,6 +50,12 @@ public class TelegramUpdateHandler implements Client.ResultHandler {
                 if (onMessageReceived != null) {
                     onMessageReceived.accept(((TdApi.UpdateNewMessage) object).message);
                 }
+                break;
+            case TdApi.UpdateDeleteMessages.CONSTRUCTOR:
+                if (onMessagesDeleted != null) {
+                    onMessagesDeleted.accept((TdApi.UpdateDeleteMessages) object);
+                }
+                break;
             case TdApi.UpdateNewChat.CONSTRUCTOR:
             case TdApi.UpdateChatTitle.CONSTRUCTOR:
             case TdApi.UpdateChatPhoto.CONSTRUCTOR:
@@ -80,6 +88,10 @@ public class TelegramUpdateHandler implements Client.ResultHandler {
 
     public void setOnMessageReceived(Consumer<TdApi.Message> onMessageReceived) {
         this.onMessageReceived = onMessageReceived;
+    }
+
+    public void setOnMessagesDeleted(Consumer<TdApi.UpdateDeleteMessages> onMessagesDeleted) {
+        this.onMessagesDeleted = onMessagesDeleted;
     }
 
     public void setOnConnectionStateUpdated(Consumer<TdApi.ConnectionState> onConnectionStateUpdated) {

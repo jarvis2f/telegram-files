@@ -59,5 +59,7 @@ public interface FileRepository {
 
     Future<Void> updateTags(String uniqueId, String tags);
 
+    Future<List<FileRecord>> markOriginalDeleted(long telegramId, long chatId, long[] messageIds);
+
     Future<Void> deleteByUniqueId(String uniqueId);
 }
