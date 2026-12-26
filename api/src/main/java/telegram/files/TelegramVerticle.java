@@ -295,22 +295,39 @@ public class TelegramVerticle extends AbstractVerticle {
             }
             client.execute(new TdApi.GetMe())
                     .onSuccess(user -> {
-                        JsonObject result = new JsonObject()
-                                .put("id", Convert.toStr(user.id))
-                                .put("name", StrUtil.join(user.firstName, " ", user.lastName))
-                                .put("phoneNumber", user.phoneNumber)
-                                .put("avatar", Base64.encode((byte[]) BeanUtil.getProperty(user, "profilePhoto.minithumbnail.data")))
-                                .put("status", "active")
-                                .put("rootPath", this.rootPath)
-                                .put("isPremium", user.isPremium)
-                                .put("proxy", this.proxyName);
-                        promise.complete(result);
+                        byte[] miniAvatar = (byte[]) BeanUtil.getProperty(user, "profilePhoto.minithumbnail.data");
+                        TdApi.File bigAvatar = user.profilePhoto == null ? null : user.profilePhoto.big;
+                        loadAvatar(bigAvatar, miniAvatar).onSuccess(avatar -> {
+                            JsonObject result = new JsonObject()
+                                    .put("id", Convert.toStr(user.id))
+                                    .put("name", StrUtil.join(user.firstName, " ", user.lastName))
+                                    .put("phoneNumber", user.phoneNumber)
+                                    .put("avatar", avatar)
+                                    .put("status", "active")
+                                    .put("rootPath", this.rootPath)
+                                    .put("isPremium", user.isPremium)
+                                    .put("proxy", this.proxyName);
+                            promise.complete(result);
+                        }).onFailure(promise::fail);
                     })
                     .onFailure(e -> {
                         log.error("[%s] Failed to get telegram account: %s".formatted(this.getRootId(), e.getMessage()));
                         promise.fail(e);
                     });
         });
+    }
+
+    private Future<String> loadAvatar(TdApi.File bigAvatar, byte[] fallback) {
+        String fallbackAvatar = fallback == null ? "" : Base64.encode(fallback);
+        if (bigAvatar == null) {
+            return Future.succeededFuture(fallbackAvatar);
+        }
+        return client.execute(new TdApi.DownloadFile(bigAvatar.id, 32, 0, 0, true))
+                .map(file -> file.local != null && file.local.isDownloadingCompleted
+                        && StrUtil.isNotBlank(file.local.path) && FileUtil.exist(file.local.path)
+                        ? Base64.encode(FileUtil.readBytes(file.local.path))
+                        : fallbackAvatar)
+                .recover(_ -> Future.succeededFuture(fallbackAvatar));
     }
 
     public Future<JsonArray> getChats(Long activatedChatId, String query, boolean archived) {
