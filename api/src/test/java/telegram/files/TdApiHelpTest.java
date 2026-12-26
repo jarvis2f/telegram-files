@@ -37,4 +37,26 @@ public class TdApiHelpTest {
         Assertions.assertInstanceOf(TdApi.SearchMessagesFilterEmpty.class, ((TdApi.SearchChatMessages) function).filter, "function is not equals SearchChatMessages");
     }
 
+    @Test
+    void selectsHighResolutionPreviewWhenAvailable() {
+        TdApi.PhotoSize medium = new TdApi.PhotoSize("m", null, 320, 320, new int[0]);
+        TdApi.PhotoSize large = new TdApi.PhotoSize("x", null, 800, 800, new int[0]);
+
+        Assertions.assertEquals(large, TdApiHelp.PhotoHandler.selectPreviewSize(new TdApi.PhotoSize[]{medium, large}));
+    }
+
+    @Test
+    void fallsBackToMediumPreview() {
+        TdApi.PhotoSize small = new TdApi.PhotoSize("s", null, 100, 100, new int[0]);
+        TdApi.PhotoSize medium = new TdApi.PhotoSize("m", null, 320, 320, new int[0]);
+
+        Assertions.assertEquals(medium, TdApiHelp.PhotoHandler.selectPreviewSize(new TdApi.PhotoSize[]{small, medium}));
+    }
+
+    @Test
+    void returnsNoPreferredPreviewWhenOnlyOtherSizesExist() {
+        TdApi.PhotoSize small = new TdApi.PhotoSize("s", null, 100, 100, new int[0]);
+
+        Assertions.assertNull(TdApiHelp.PhotoHandler.selectPreviewSize(new TdApi.PhotoSize[]{small}));
+    }
 }
