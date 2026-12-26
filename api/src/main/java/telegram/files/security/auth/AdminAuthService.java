@@ -168,6 +168,39 @@ public final class AdminAuthService {
                 });
     }
 
+    Future<IssuedSession> denyOidcLogin() {
+        return audit(null, "OIDC_LOGIN", "DENIED", "identity not verified")
+                .compose(_ -> Future.failedFuture(invalidCredentials()));
+    }
+
+    /**
+     * Issues a normal server-side session for the only configured active administrator.
+     * Callers must validate the OIDC issuer, audience, signature, nonce, state and the
+     * configured OIDC_ADMIN_SUBJECT before calling this method. No administrator is created.
+     */
+    Future<IssuedSession> loginWithOidc() {
+        return pool.preparedQuery(sql("""
+                        SELECT id, username, session_version
+                        FROM admin_account
+                        WHERE status = 'ACTIVE'
+                        ORDER BY id
+                        LIMIT 2
+                        """))
+                .execute()
+                .compose(rows -> {
+                    if (rows.size() != 1) {
+                        return audit(null, "OIDC_LOGIN", "DENIED", "active administrator count is not one")
+                                .compose(_ -> Future.failedFuture(invalidCredentials()));
+                    }
+                    Row account = rows.iterator().next();
+                    String accountId = account.getString("id");
+                    return issueSession(accountId, account.getString("username"),
+                            number(account, "session_version"))
+                            .compose(session -> audit(accountId, "OIDC_LOGIN", "SUCCESS", "configured subject")
+                                    .map(session));
+                });
+    }
+
     public Future<AdminPrincipal> authenticate(String rawSessionToken) {
         if (rawSessionToken == null || rawSessionToken.isBlank()) {
             return Future.failedFuture(unauthenticated());

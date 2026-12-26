@@ -219,6 +219,73 @@ class AdminAuthServiceTest {
                 })));
     }
 
+    @Test
+    void oidcLoginUsesOnlyOneExistingAdministratorAndNormalSessionLifecycle(
+            Vertx vertx,
+            VertxTestContext context
+    ) {
+        Pool pool = JDBCPool.pool(
+                vertx,
+                new JDBCConnectOptions().setJdbcUrl("jdbc:sqlite::memory:"),
+                new PoolOptions().setMaxSize(1)
+        );
+        AdminAuthService service = new AdminAuthService(vertx, pool);
+
+        createSchema(pool)
+                .compose(_ -> service.initialize())
+                .compose(bootstrap -> service.bootstrap(
+                        bootstrap.oneTimeToken(), "owner", "correct horse battery staple".toCharArray(), true))
+                .compose(_ -> service.loginWithOidc())
+                .compose(session -> {
+                    context.verify(() -> assertEquals("owner", session.principal().username()));
+                    return service.authenticate(session.sessionToken()).map(principal -> {
+                        context.verify(() -> {
+                            assertEquals(session.principal().accountId(), principal.accountId());
+                            assertTrue(principal.idleExpiresAt() <= principal.absoluteExpiresAt());
+                        });
+                        return session;
+                    });
+                })
+                .compose(session -> service.logout(session.principal()))
+                .compose(_ -> pool.preparedQuery("""
+                                INSERT INTO admin_account
+                                    (id, username, password_hash, password_parameters, status, session_version, created_at, updated_at)
+                                VALUES (?, ?, ?, ?, 'ACTIVE', 0, 1, 1)
+                                """)
+                        .execute(io.vertx.sqlclient.Tuple.of("second", "second", "unused", "unused")))
+                .compose(_ -> service.loginWithOidc()
+                        .map(_ -> false)
+                        .recover(failure -> Future.succeededFuture(
+                                failure instanceof AdminAuthModels.AuthException auth && auth.statusCode() == 401)))
+                .eventually(pool::close)
+                .onComplete(context.succeeding(rejected -> context.verify(() -> {
+                    assertTrue(rejected);
+                    context.completeNow();
+                })));
+    }
+
+    @Test
+    void oidcLoginRejectsWhenNoAdministratorExists(Vertx vertx, VertxTestContext context) {
+        Pool pool = JDBCPool.pool(
+                vertx,
+                new JDBCConnectOptions().setJdbcUrl("jdbc:sqlite::memory:"),
+                new PoolOptions().setMaxSize(1)
+        );
+        AdminAuthService service = new AdminAuthService(vertx, pool);
+
+        createSchema(pool)
+                .compose(_ -> service.initialize())
+                .compose(_ -> service.loginWithOidc()
+                        .map(_ -> false)
+                        .recover(failure -> Future.succeededFuture(
+                                failure instanceof AdminAuthModels.AuthException auth && auth.statusCode() == 401)))
+                .eventually(pool::close)
+                .onComplete(context.succeeding(rejected -> context.verify(() -> {
+                    assertTrue(rejected);
+                    context.completeNow();
+                })));
+    }
+
     private static Future<Void> createSchema(Pool pool) {
         List<String> schemes = List.of(
                 new AdminAccountRecord.AdminAccountRecordDefinition().getScheme(),

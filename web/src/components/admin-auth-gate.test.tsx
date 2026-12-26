@@ -55,6 +55,9 @@ describe("AdminAuthGate", () => {
 
     expect(await screen.findByText("Administrator sign in")).toBeVisible();
     expect(
+      screen.queryByRole("link", { name: "Continue with single sign-on" }),
+    ).toBeNull();
+    expect(
       screen.getByRole("img", { name: "Telegram Files logo" }),
     ).toBeVisible();
     expect(
@@ -150,7 +153,9 @@ describe("AdminAuthGate", () => {
       "fetch",
       vi
         .fn<typeof fetch>()
-        .mockResolvedValueOnce(jsonResponse(200, { required: true })),
+        .mockResolvedValueOnce(
+          jsonResponse(200, { required: true, oidcEnabled: true }),
+        ),
     );
 
     render(
@@ -164,6 +169,9 @@ describe("AdminAuthGate", () => {
     expect(
       await screen.findByText("Create the first administrator"),
     ).toBeVisible();
+    expect(
+      screen.queryByRole("link", { name: "Continue with single sign-on" }),
+    ).toBeNull();
     expect(
       screen.getByRole("img", { name: "Telegram Files logo" }),
     ).toBeVisible();

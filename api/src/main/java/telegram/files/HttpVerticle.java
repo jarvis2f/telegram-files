@@ -47,6 +47,7 @@ import telegram.files.security.auth.AdminAuthModels.AuthException;
 import telegram.files.security.auth.AdminAuthModels.BootstrapState;
 import telegram.files.security.auth.AdminAuthModels.IssuedSession;
 import telegram.files.security.auth.AdminAuthService;
+import telegram.files.security.auth.OidcRoutes;
 import telegram.files.share.UnifiedFileDownloadService;
 
 import java.net.URI;
@@ -96,6 +97,7 @@ public class HttpVerticle extends AbstractVerticle {
             Config.FILE_READS_PER_MINUTE, Duration.ofMinutes(1)
     );
 
+    private final OidcRoutes oidc = new OidcRoutes();
     private AdminAuthService adminAuthService;
 
     private BootstrapState bootstrapState;
@@ -138,7 +140,7 @@ public class HttpVerticle extends AbstractVerticle {
         String host = Config.HTTP_HOST;
         HttpServerOptions options = new HttpServerOptions()
                 .setHost(host)
-                .setLogActivity(true)
+                .setLogActivity(false)
                 .setRegisterWebSocketWriteHandlers(true)
                 .setMaxWebSocketMessageSize(1024 * 1024)
                 .setIdleTimeout(60)
@@ -190,6 +192,8 @@ public class HttpVerticle extends AbstractVerticle {
         router.get("/auth/bootstrap/status").handler(this::handleBootstrapStatus);
         router.post("/auth/bootstrap").handler(this::handleBootstrap);
         router.post("/auth/login").handler(this::handleLogin);
+        oidc.register(router, vertx, ctx -> acquire(loginRateLimiter, "oidc:" + remoteHost(ctx), ctx),
+                adminAuthService, this::addSessionCookies);
         router.options().handler(ctx -> ctx.response().setStatusCode(204).end());
 
         router.route()
@@ -378,7 +382,7 @@ public class HttpVerticle extends AbstractVerticle {
 
     private void handleBootstrapStatus(RoutingContext ctx) {
         adminAuthService.bootstrapRequired()
-                .onSuccess(required -> ctx.json(JsonObject.of("required", required)))
+                .onSuccess(required -> ctx.json(JsonObject.of("required", required, "oidcEnabled", oidc.enabled() && !required)))
                 .onFailure(failure -> respondFailure(ctx, failure));
     }
 

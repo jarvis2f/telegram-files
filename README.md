@@ -136,6 +136,43 @@ java -cp api/build/libs/telegram-files.jar telegram.files.Maintain admin reset-p
 java -cp api/build/libs/telegram-files.jar telegram.files.Maintain admin apply-reset owner
 ```
 
+### Optional OpenID Connect sign-in
+
+Complete local setup first. OIDC is off by default. It signs in **one existing
+administrator** by an exact issuer and subject match. It never creates users
+or matches email addresses. Local password login and recovery remain available
+if the provider is offline.
+
+1. Serve the web UI and API on one HTTPS origin. Register a confidential client
+   with the exact callback below, authorization code flow, PKCE S256 and
+   `client_secret_basic`. Use a signed ID token (RS256, PS256, ES256 or ES384)
+   with this client as its only audience. Discovery and all endpoints must
+   share the issuer's HTTPS origin.
+2. Get the issuer and the administrator's stable `sub` for this client from
+   your provider. Configure the Compose environment, replacing the examples.
+
+```dotenv
+HTTP_SECURE_COOKIES=true
+OIDC_ENABLED=true
+OIDC_ISSUER=https://id.example.org
+OIDC_CLIENT_ID=telegram-files
+OIDC_REDIRECT_URI=https://files.example.org/api/auth/oidc/callback
+OIDC_ADMIN_SUBJECT=replace-with-the-provider-subject
+OIDC_CLIENT_SECRET_FILE=/run/secrets/oidc
+```
+
+3. Mount the secret file read-only at that container path, or omit
+   `OIDC_CLIENT_SECRET_FILE` and inject `OIDC_CLIENT_SECRET` on the server.
+   Do not log callback query strings at the reverse proxy. Recreate the service
+   and test **Continue with single sign-on** in a separate browser.
+   Invalid configuration fails at startup. Set `OIDC_ENABLED=false` and
+   recreate the service to recover.
+
+Finish the latest attempt in the same browser and process within five minutes.
+Only the temporary transaction cookie uses SameSite=Lax. The normal session and
+CSRF cookies remain Strict. Logout ends the application session only.
+Disabling OIDC does not revoke existing sessions.
+
 ---
 
 ## ⌨️ Development
