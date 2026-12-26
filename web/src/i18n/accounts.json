@@ -170,6 +170,8 @@
   "Show node details": "展开节点详情",
   "Show only unique files in the table. When enabled, document counts may be less precise.": "表格中仅显示去重后的文件。启用后，文件数量统计可能不够精确。",
   "Show sensitive content": "显示敏感内容",
+  "Continue with single sign-on": "使用单点登录继续",
+  "Single sign-on could not complete. Try again or use local sign in.": "单点登录未能完成。请重试或使用本地登录。",
   "Sign in": "登录",
   "Signed in account": "已登录账号",
   "Signed in as {name}": "当前登录身份：{name}",

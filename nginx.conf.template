@@ -8,6 +8,8 @@ events {
 }
 # 定义 HTTP 块
 http {
+    # Never include authorization codes, state, query parameters or referrers in access logs.
+    log_format minimal '$remote_addr [$time_local] "$request_method $uri" $status $body_bytes_sent';
     # 定义 server 块
     server {
         listen ${NGINX_PORT};
@@ -73,7 +75,7 @@ http {
           image/x-icon;
 
         # 日志配置
-        access_log /var/log/nginx/access.log;
+        access_log /var/log/nginx/access.log minimal;
         error_log /var/log/nginx/error.log;
     }
 }

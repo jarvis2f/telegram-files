@@ -38,6 +38,7 @@ dependencies {
     implementation "io.vertx:vertx-jdbc-client:$vertxVersion"
     implementation "io.vertx:vertx-sql-client-templates:$vertxVersion"
     implementation "io.vertx:vertx-health-check:$vertxVersion"
+    implementation "com.nimbusds:oauth2-oidc-sdk:11.39.1"
     implementation "io.vertx:vertx-pg-client:$vertxVersion"
     implementation "io.vertx:vertx-mysql-client:$vertxVersion"
     implementation 'org.xerial:sqlite-jdbc:3.47.1.0'

@@ -9,6 +9,19 @@ existing export. The preview listens on `127.0.0.1:3000` by default (override
 `HOST` or `PORT`). It serves static files only, not the Telegram API.
 Run `npm run test:preview` to check direct routes and missing pages.
 
+## OIDC browser test
+
+After `npm ci` and `npx playwright install chromium` in `web`, run the
+following from `api` with the usual test environment and Node on PATH.
+
+```sh
+OIDC_BROWSER_TEST=1 ./gradlew test --rerun --tests '*OidcClientTest'
+```
+
+This opt-in test uses Chromium against local Vert.x routes and a synthetic
+provider. It checks the cross-site callback, Strict cookie isolation and replay.
+The regular web suite covers local sign-in after a provider failure.
+
 ## 界面语言 / Interface language
 
 English is the default. Select **简体中文** on the sign-in screen or from the navigation and general settings. The selection is saved in the current browser and applies to both desktop and mobile views.

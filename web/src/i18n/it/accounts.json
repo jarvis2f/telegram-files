@@ -170,6 +170,8 @@
   "Show node details": "Mostra dettagli del nodo",
   "Show only unique files in the table. When enabled, document counts may be less precise.": "Mostra solo i file unici nella tabella. Se attiva, il conteggio dei documenti potrebbe essere meno preciso.",
   "Show sensitive content": "Mostra contenuti sensibili",
+  "Continue with single sign-on": "Continua con l’accesso unico",
+  "Single sign-on could not complete. Try again or use local sign in.": "Accesso unico non riuscito. Riprova o usa l’accesso locale.",
   "Sign in": "Accedi",
   "Signed in account": "Account connesso",
   "Signed in as {name}": "Accesso effettuato come {name}",
