@@ -1,6 +1,5 @@
 "use client";
 import React from "react";
-import { ArrowRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   Tooltip,
@@ -9,10 +8,10 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { type TelegramChat } from "@/lib/types";
-import UseIsMobile from "@/hooks/use-is-mobile";
 import { useI18n } from "@/hooks/use-i18n";
 
-interface AutoDownloadButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+interface AutoDownloadButtonProps
+  extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   auto?: TelegramChat["auto"];
 }
 
@@ -21,10 +20,13 @@ const AutomationButton = React.forwardRef<
   AutoDownloadButtonProps
 >(({ auto, className, ...props }, ref) => {
   const { t } = useI18n();
-  const autoEnabled =
+  const autoEnabled = Boolean(
     auto &&
-    (auto.preload.enabled || auto.download.enabled || auto.transfer.enabled);
-  const isMobile = UseIsMobile();
+      (auto.preload.enabled || auto.download.enabled || auto.transfer.enabled),
+  );
+  const allEnabled = Boolean(
+    auto?.preload.enabled && auto.download.enabled && auto.transfer.enabled,
+  );
 
   return (
     <TooltipProvider>
@@ -32,32 +34,30 @@ const AutomationButton = React.forwardRef<
         <TooltipTrigger asChild>
           <button
             ref={ref}
+            type="button"
             className={cn(
-              "group relative w-32 cursor-pointer overflow-hidden rounded border bg-background p-1 text-center font-semibold shadow-sm",
-              isMobile && "h-10 w-full",
+              "inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-xs font-medium transition-colors",
+              autoEnabled
+                ? allEnabled
+                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300"
+                  : "border-sky-500/30 bg-sky-500/10 text-sky-700 hover:bg-sky-500/15 dark:text-sky-300"
+                : "border-border bg-muted/60 text-muted-foreground hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-700 dark:hover:text-rose-300",
               className,
             )}
             {...props}
           >
-            <span className="inline-block translate-x-1 transition-all duration-300 group-hover:translate-x-12 group-hover:opacity-0">
-              {autoEnabled ? t("Running") : t("Stopped")}
-            </span>
-            <div className="absolute top-0 z-10 flex h-full w-full translate-x-12 items-center justify-center gap-2 text-primary-foreground opacity-0 transition-all duration-300 group-hover:-translate-x-1 group-hover:opacity-100">
-              <span>{autoEnabled ? t("Disable") : t("Enable")}</span>
-              <ArrowRight />
-            </div>
-            <div
+            <span
               className={cn(
-                "absolute left-[10%] top-[40%] h-2 w-2 scale-[1] rounded-lg bg-primary transition-all duration-300 group-hover:left-[0%] group-hover:top-[0%] group-hover:h-full group-hover:w-full group-hover:scale-[1.8] group-hover:animate-none group-hover:bg-primary",
+                "h-2 w-2 shrink-0 rounded-full",
                 autoEnabled
-                  ? auto?.preload.enabled &&
-                    auto.download.enabled &&
-                    auto.transfer.enabled
-                    ? "animate-breathing bg-green-500"
-                    : "animate-breathing bg-blue-500"
-                  : "bg-red-500",
+                  ? allEnabled
+                    ? "animate-pulse bg-emerald-500"
+                    : "animate-pulse bg-sky-500"
+                  : "bg-rose-500",
               )}
-            ></div>
+              aria-hidden="true"
+            />
+            <span>{autoEnabled ? t("Running") : t("Stopped")}</span>
           </button>
         </TooltipTrigger>
         <TooltipContent>

@@ -172,7 +172,7 @@ export default function AutomationDialog() {
   }, [chat, editMode]);
 
   if (isLoading) {
-    return <Skeleton className="h-8 w-32" />;
+    return <Skeleton className="h-8 w-20 rounded-full" />;
   }
 
   return (
