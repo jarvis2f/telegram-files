@@ -157,6 +157,7 @@ public class TelegramVerticle extends AbstractVerticle {
         telegramUpdateHandler.setOnChatUpdated(telegramChats::onChatUpdated);
         telegramUpdateHandler.setOnMessageReceived(this::onMessageReceived);
         telegramUpdateHandler.setOnConnectionStateUpdated(this::onConnectionStateUpdated);
+        telegramUpdateHandler.setOnMessagesDeleted(this::onMessagesDeleted);
 
         tdlibClient.initialize(telegramUpdateHandler, this::handleException, this::handleException);
     }
@@ -1470,6 +1471,43 @@ public class TelegramVerticle extends AbstractVerticle {
                 .put("chatId", message.chatId)
                 .put("messageId", message.id)
         );
+    }
+
+    private void onMessagesDeleted(TdApi.UpdateDeleteMessages update) {
+        if (telegramRecord == null || update.fromCache || update.messageIds == null || update.messageIds.length == 0) {
+            return;
+        }
+        DataVerticle.fileRepository.markOriginalDeleted(telegramRecord.id(), update.chatId, update.messageIds)
+                .onSuccess(records -> records.forEach(record -> {
+                    log.info("[%s] Preserve deleted message media: %s (permanent=%s, fromCache=%s)"
+                            .formatted(getRootId(), record.uniqueId(), update.isPermanent, update.fromCache));
+                    sendEvent(EventPayload.build(EventPayload.TYPE_FILE_STATUS, JsonObject.of(
+                            "fileId", record.id(),
+                            "uniqueId", record.uniqueId(),
+                            "originalDeleted", true
+                    )));
+                    preserveDeletedFile(record);
+                }))
+                .onFailure(error -> log.warn("[%s] Failed to mark deleted message media: %s"
+                        .formatted(getRootId(), error.getMessage())));
+    }
+
+    private void preserveDeletedFile(FileRecord record) {
+        if (record.isDownloadStatus(FileRecord.DownloadStatus.completed)
+                && StrUtil.isNotBlank(record.localPath())
+                && FileUtil.exist(record.localPath())) {
+            return;
+        }
+        client.execute(new TdApi.GetFile(record.id()))
+                .compose(file -> {
+                    if (file.local != null && file.local.isDownloadingCompleted) {
+                        return Future.succeededFuture();
+                    }
+                    return client.execute(new TdApi.AddFileToDownloads(
+                            file.id, record.chatId(), record.messageId(), 32)).mapEmpty();
+                })
+                .onFailure(error -> log.warn("[%s] Deleted media could not be preserved: %s"
+                        .formatted(getRootId(), error.getMessage())));
     }
 
     private Future<Void> syncFileDownloadStatus(TdApi.File file, TdApi.Message message, TdApi.MessageThreadInfo messageThreadInfo) {

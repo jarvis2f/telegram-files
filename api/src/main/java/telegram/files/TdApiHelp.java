@@ -368,7 +368,14 @@ public class TdApiHelp {
 
         @Override
         public TdApi.Thumbnail getThumbnail() {
-            TdApi.PhotoSize[] sizes = content.photo.sizes;
+            return thumbnailFromPhoto(content.photo);
+        }
+
+        static TdApi.Thumbnail thumbnailFromPhoto(TdApi.Photo photo) {
+            if (photo == null) {
+                return null;
+            }
+            TdApi.PhotoSize[] sizes = photo.sizes;
             if (sizes == null || sizes.length == 0) {
                 return null;
             }
@@ -468,7 +475,8 @@ public class TdApiHelp {
 
         @Override
         public TdApi.Thumbnail getThumbnail() {
-            return content.video.thumbnail;
+            TdApi.Thumbnail coverThumbnail = PhotoHandler.thumbnailFromPhoto(content.cover);
+            return coverThumbnail == null ? content.video.thumbnail : coverThumbnail;
         }
     }
 

@@ -308,7 +308,7 @@ public class TelegramConverter {
         fileObject.put("loaded", loaded);
         fileObject.put("formatDate", DateUtil.date(fileObject.getLong("date") * 1000).toString());
         fileObject.put("extra", extra);
-        fileObject.put("originalDeleted", message == null);
+        fileObject.put("originalDeleted", fileRecord.originalDeleted() || message == null);
 
         if (message != null) {
             fileObject.put("hasReply", Convert.toInt(BeanUtil.getProperty(message, "interactionInfo.replyInfo.replyCount"), 0) > 0);

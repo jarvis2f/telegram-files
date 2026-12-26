@@ -65,6 +65,7 @@ export function useFiles(
         sharePublicMessageUrl?: string | null;
         shareErrorCode?: string;
         tags?: string;
+        originalDeleted?: boolean;
         removed?: boolean;
       }
     >
@@ -170,6 +171,7 @@ export function useFiles(
       thumbnailFile?: Thumbnail;
       torrentStatus?: string;
       removed?: boolean;
+      originalDeleted?: boolean;
       type?: string;
       sharedByMe?: boolean;
       shareStatus?: TelegramFile["shareStatus"];
@@ -209,6 +211,8 @@ export function useFiles(
       ...prev,
       [data.uniqueId]: {
         fileId: data.fileId,
+        originalDeleted:
+          data.originalDeleted ?? prev[data.uniqueId]?.originalDeleted,
         downloadStatus:
           data.downloadStatus ?? prev[data.uniqueId]?.downloadStatus,
         localPath: data.localPath ?? prev[data.uniqueId]?.localPath,
@@ -278,6 +282,9 @@ export function useFiles(
           transferStatus:
             latestFilesStatus[file.uniqueId]?.transferStatus ??
             file.transferStatus,
+          originalDeleted:
+            latestFilesStatus[file.uniqueId]?.originalDeleted ??
+            file.originalDeleted,
           thumbnailFile:
             latestFilesStatus[file.uniqueId]?.thumbnailFile ??
             file.thumbnailFile,
