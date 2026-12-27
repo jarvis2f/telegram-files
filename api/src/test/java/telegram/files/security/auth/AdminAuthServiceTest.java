@@ -286,6 +286,32 @@ class AdminAuthServiceTest {
                 })));
     }
 
+    @Test
+    void deniedOidcLoginIsAuditedWithoutCreatingASession(Vertx vertx, VertxTestContext context) {
+        Pool pool = JDBCPool.pool(vertx, new JDBCConnectOptions().setJdbcUrl("jdbc:sqlite::memory:"),
+                new PoolOptions().setMaxSize(1));
+        var service = new AdminAuthService(vertx, pool);
+        createSchema(pool)
+                .compose(_ -> service.denyOidcLogin().transform(result -> {
+                    var error = assertInstanceOf(AdminAuthModels.AuthException.class, result.cause());
+                    assertEquals(401, error.statusCode());
+                    return pool.query("""
+                            SELECT admin_account_id, event_type, result, (SELECT count(*) FROM admin_session) AS sessions
+                            FROM admin_security_event
+                            """).execute();
+                }))
+                .eventually(pool::close)
+                .onComplete(context.succeeding(rows -> context.verify(() -> {
+                    assertEquals(1, rows.size());
+                    var event = rows.iterator().next();
+                    assertNull(event.getString("admin_account_id"));
+                    assertEquals("OIDC_LOGIN", event.getString("event_type"));
+                    assertEquals("DENIED", event.getString("result"));
+                    assertEquals(0, event.getInteger("sessions"));
+                    context.completeNow();
+                })));
+    }
+
     private static Future<Void> createSchema(Pool pool) {
         List<String> schemes = List.of(
                 new AdminAccountRecord.AdminAccountRecordDefinition().getScheme(),

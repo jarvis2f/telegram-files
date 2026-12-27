@@ -16,6 +16,7 @@ import io.vertx.ext.web.Router;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.net.URI;
 import java.net.URLDecoder;
@@ -23,6 +24,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Date;
@@ -93,6 +96,55 @@ class OidcClientTest {
         env.remove("OIDC_CLIENT_SECRET_FILE");
         env.remove("OIDC_ADMIN_SUBJECT");
         assertThrows(IllegalArgumentException.class, () -> OidcSettings.from(env, true));
+    }
+
+    @Test void secretFileMustBeReadableAndNonEmpty(@TempDir Path directory) throws Exception {
+        var env = new java.util.HashMap<>(ENV);
+        env.remove("OIDC_CLIENT_SECRET");
+        assertThrows(IllegalArgumentException.class, () -> OidcSettings.from(env, true));
+        Path file = directory.resolve("secret");
+        env.put("OIDC_CLIENT_SECRET_FILE", file.toString());
+        var missing = assertThrows(IllegalArgumentException.class, () -> OidcSettings.from(env, true));
+        assertFalse(missing.getMessage().contains(file.toString()));
+        Files.writeString(file, "  \n");
+        assertThrows(IllegalArgumentException.class, () -> OidcSettings.from(env, true));
+        Files.writeString(file, "fixture-secret\r\n");
+        assertEquals("fixture-secret", OidcSettings.from(env, true).secret().getValue());
+    }
+
+    @Test void invalidConfigurationFailsBeforeDiscovery() {
+        for (var entry : Map.of("OIDC_ENABLED", "yes", "OIDC_REDIRECT_URI", CALLBACK + "/extra",
+                "OIDC_CLIENT_ID", " files", "OIDC_ADMIN_SUBJECT", " ").entrySet()) {
+            var env = new java.util.HashMap<>(ENV);
+            env.put(entry.getKey(), entry.getValue());
+            assertThrows(IllegalArgumentException.class, () -> OidcSettings.from(env, true), entry.getKey());
+        }
+        assertThrows(IllegalArgumentException.class, () -> OidcSettings.https("https:/missing-host"));
+        assertThrows(IllegalArgumentException.class, () -> OidcSettings.https(ISSUER + "/a/../b"));
+    }
+
+    @Test void pendingLoginsAreBoundedAndExpiredEntriesAreReclaimed() throws Exception {
+        Clock clock = mock(Clock.class);
+        var timed = new OidcClient(OidcSettings.from(ENV, true), clock, this::send);
+        var first = timed.start();
+        for (int i = 1; i < 256; i++) timed.start();
+        assertThrows(IllegalStateException.class, timed::start);
+        when(clock.millis()).thenReturn(OidcClient.TTL_SECONDS * 1000L);
+        var next = timed.start();
+        assertNull(timed.consume(param(first.location(), "state"), first.binding()));
+        assertNotNull(timed.consume(param(next.location(), "state"), next.binding()));
+        assertEquals(0, exchanges);
+    }
+
+    @Test void providerErrorStopsBeforeKeyLookup() throws Exception {
+        var provider = new OidcClient(OidcSettings.from(ENV, true), Clock.systemUTC(), request -> {
+            assertNotEquals("/keys", request.uri().getPath());
+            return request.uri().getPath().equals("/token")
+                    ? JsonObject.of("error", "invalid_grant").encode() : send(request);
+        });
+        var start = provider.start();
+        var attempt = provider.consume(param(start.location(), "state"), start.binding());
+        assertFalse(provider.verify(attempt, "code", ISSUER));
     }
 
     @Test void expiresStateAndHandlesProviderOutages() throws Exception {
@@ -172,6 +224,50 @@ class OidcClientTest {
             assertNull(client.consume(state, start.binding()));
         }
         assertEquals(0, exchanges);
+    }
+
+    @Test void invalidBrowserRequestsNeverIssueSessions() throws Exception {
+        Vertx vertx = Vertx.vertx();
+        try (var browser = HttpClient.newHttpClient()) {
+            Router router = Router.router(vertx);
+            var service = mock(AdminAuthService.class);
+            when(service.denyOidcLogin()).thenReturn(Future.failedFuture("denied"));
+            new OidcRoutes(client).register(router, vertx, _ -> true, service,
+                    (ctx, _) -> ctx.response().putHeader("X-Test-Session", "unexpected"));
+            var server = vertx.createHttpServer().requestHandler(router).listen(0, "127.0.0.1")
+                    .toCompletionStage().toCompletableFuture().get();
+            String base = "http://127.0.0.1:" + server.actualPort() + "/auth/oidc/";
+            assertError(browser, HttpRequest.newBuilder(URI.create(base + "start"))
+                    .header("Sec-Fetch-Site", "cross-site").build());
+            assertError(browser, HttpRequest.newBuilder(URI.create(base + "callback?state=x&code=y")).build());
+            for (String query : new String[]{"&state=duplicate", "&iss=a&iss=b", "&code=a&code=b",
+                    "&error=access_denied&code=ok"}) {
+                var start = client.start();
+                String state = param(start.location(), "state");
+                var request = HttpRequest.newBuilder(URI.create(base + "callback?state=" + state + query))
+                        .header("Cookie", "__Host-tf_oidc=" + start.binding()).build();
+                var response = assertError(browser, request);
+                assertTrue(response.headers().firstValue("Set-Cookie").orElseThrow()
+                        .toLowerCase(java.util.Locale.ROOT).contains("max-age=0"));
+            }
+            metadata.remove("token_endpoint");
+            assertError(browser, HttpRequest.newBuilder(URI.create(base + "start")).build());
+            verify(service, times(2)).denyOidcLogin();
+            verify(service, never()).loginWithOidc();
+            assertEquals(0, exchanges);
+        } finally {
+            vertx.close().toCompletionStage().toCompletableFuture().get();
+        }
+    }
+
+    private static HttpResponse<Void> assertError(HttpClient browser, HttpRequest request) throws Exception {
+        var response = browser.send(request, HttpResponse.BodyHandlers.discarding());
+        assertEquals(303, response.statusCode());
+        assertEquals("/?oidc=error", response.headers().firstValue("Location").orElseThrow());
+        assertEquals("no-store", response.headers().firstValue("Cache-Control").orElseThrow());
+        assertEquals("no-referrer", response.headers().firstValue("Referrer-Policy").orElseThrow());
+        assertTrue(response.headers().firstValue("X-Test-Session").isEmpty());
+        return response;
     }
 
     @Test void routesUseSeparateLaxCookieAndOnlyIssueOnce() throws Exception {
