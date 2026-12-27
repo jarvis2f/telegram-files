@@ -236,7 +236,14 @@ function MenuDrawer() {
                 </div>
               </div>
 
-              <LanguageSwitcher className="self-start" />
+              <div className="flex flex-col">
+                <Label className="text-xs font-semibold text-muted-foreground">
+                  {t("Language")}
+                </Label>
+                <div className="py-2">
+                  <LanguageSwitcher variant="select" className="h-10 w-full" />
+                </div>
+              </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">

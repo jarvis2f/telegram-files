@@ -138,18 +138,19 @@ test("remembers Simplified Chinese across reload, login, and logout", async ({
   await installApi(page, { bootstrapRequired: false });
   await page.setViewportSize({ width: 393, height: 852 });
   await page.goto("/");
-  const language = page.getByRole("combobox", {
+  const language = page.getByRole("button", {
     name: "Language",
     exact: true,
   });
-  await expect(language).toHaveValue("en");
-  await language.selectOption("zh-CN");
+  await expect(language).toHaveAttribute("title", "English");
+  await language.click();
+  await page.getByRole("menuitem", { name: "简体中文", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
 
   await page.reload();
   await expect(
-    page.getByRole("combobox", { name: "语言", exact: true }),
-  ).toHaveValue("zh-CN");
+    page.getByRole("button", { name: "语言", exact: true }),
+  ).toHaveAttribute("title", "简体中文");
   await page.getByLabel("用户名", { exact: true }).fill("admin");
   await page
     .getByLabel("密码", { exact: true })
@@ -159,9 +160,8 @@ test("remembers Simplified Chinese across reload, login, and logout", async ({
     page.getByRole("heading", { name: "尚未添加账号" }),
   ).toBeVisible();
 
-  await page
-    .getByRole("combobox", { name: "语言", exact: true })
-    .selectOption("en");
+  await page.getByRole("button", { name: "语言", exact: true }).click();
+  await page.getByRole("menuitem", { name: "English", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "No Accounts Found" }),
   ).toBeVisible();
@@ -185,7 +185,7 @@ for (const configured of [false, true]) {
     }
     await page.setViewportSize({ width: 360, height: 800 });
     await page.goto("/");
-    const language = page.getByRole("combobox", { name: "Language" });
+    const language = page.getByRole("button", { name: "Language" });
     await language.focus();
     await page.keyboard.press("Tab");
     const dark = page.getByRole("button", { name: "Switch to dark mode" });

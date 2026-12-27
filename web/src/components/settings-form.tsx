@@ -242,7 +242,7 @@ export default function SettingsForm() {
             label={t("Language")}
             description={t("Choose the language used on this device.")}
           >
-            <LanguageSwitcher />
+            <LanguageSwitcher variant="select" />
           </SettingRow>
           <SettingRow
             label={t("Speed units")}
