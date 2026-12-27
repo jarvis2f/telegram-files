@@ -10,9 +10,6 @@ services:
       telegram-files-mysql:
         condition: service_healthy
         required: false
-      telegram-files-qbittorrent:
-        condition: service_healthy
-        required: false
     healthcheck:
       test: [ "CMD", "curl", "-f", "http://127.0.0.1/api/health" ]
       interval: 10s
@@ -37,45 +34,10 @@ services:
       DB_USER: ${DB_USER:-}
       DB_PASSWORD: ${DB_PASSWORD:-}
       DB_NAME: ${DB_NAME:-}
-      SHARE_ENABLED: ${SHARE_ENABLED:-false}
-      SECRET_STORE_MASTER_KEY: ${SECRET_STORE_MASTER_KEY:-}
-      SEED_PLATFORM_URL: ${SEED_PLATFORM_URL:-}
-      SHARED_ROOT: ${SHARED_ROOT:-/app/data/shared}
-      PEER_LISTEN_PORT: ${PEER_LISTEN_PORT:-51413}
-      QBITTORRENT_URL: ${QBITTORRENT_URL:-http://telegram-files-qbittorrent:8080}
-      QBITTORRENT_USERNAME: ${QBITTORRENT_USERNAME:-admin}
-      QBITTORRENT_PASSWORD: ${QBITTORRENT_PASSWORD:-}
-      QBITTORRENT_SHARED_ROOT: ${QBITTORRENT_SHARED_ROOT:-/downloads}
     ports:
       - "${PORT:-6543}:80"
     volumes:
       - ${DATA_DIR:-./data}:/app/data
-
-  telegram-files-qbittorrent:
-    container_name: telegram-files-qbittorrent
-    image: lscr.io/linuxserver/qbittorrent:5.1.2
-    restart: always
-    profiles:
-      - share
-    environment:
-      PUID: ${PUID:-0}
-      PGID: ${PGID:-0}
-      TZ: ${TZ:-Asia/Shanghai}
-      WEBUI_PORT: 8080
-      TORRENTING_PORT: ${PEER_LISTEN_PORT:-51413}
-    ports:
-      - "127.0.0.1:8080:8080"
-      - "${PEER_LISTEN_PORT:-51413}:${PEER_LISTEN_PORT:-51413}"
-      - "${PEER_LISTEN_PORT:-51413}:${PEER_LISTEN_PORT:-51413}/udp"
-    volumes:
-      - ${DATA_DIR:-./data}/qbittorrent/config:/config
-      - ${DATA_DIR:-./data}/shared:/downloads
-    healthcheck:
-      test: [ "CMD-SHELL", "curl -fs -o /dev/null http://127.0.0.1:8080/api/v2/app/version || exit 1" ]
-      interval: 3s
-      timeout: 5s
-      retries: 20
-      start_period: 5s
 
   telegram-files-postgres:
     container_name: telegram-files-postgres

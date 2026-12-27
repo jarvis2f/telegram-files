@@ -19,6 +19,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import telegram.files.repository.SettingKey;
 import telegram.files.repository.SettingRecord;
 
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -105,6 +106,32 @@ public class DataVerticleMigrationTest {
                 })));
     }
 
+    @Test
+    @DisplayName("Test migration from 0.4.2 removes legacy share tables and shareEnabled setting")
+    void testShareCleanupMigrationFrom042(Vertx vertx, VertxTestContext testContext) {
+        initialize042ShareDatabase(vertx)
+                .compose(v -> vertx.deployVerticle(new DataVerticle()))
+                .compose(v -> DataVerticle.pool.getConnection())
+                .compose(conn -> conn.query(getLegacyShareTablesQuery()).execute()
+                        .compose(result -> {
+                            testContext.verify(() -> Assertions.assertEquals(0, result.size()));
+                            return conn.close();
+                        }))
+                .compose(v -> DataVerticle.settingRepository.getByKeys(List.of("shareEnabled", "uniqueOnly", "version")))
+                .onComplete(testContext.succeeding(records -> testContext.verify(() -> {
+                    Set<String> keys = records.stream().map(SettingRecord::key).collect(Collectors.toSet());
+                    Assertions.assertFalse(keys.contains("shareEnabled"));
+                    Assertions.assertTrue(keys.contains("uniqueOnly"));
+                    String version = records.stream()
+                            .filter(r -> "version".equals(r.key()))
+                            .map(SettingRecord::value)
+                            .findFirst()
+                            .orElse(null);
+                    Assertions.assertEquals(Start.VERSION, version);
+                    testContext.completeNow();
+                })));
+    }
+
     private Future<Void> initializeEmptyDatabase(Vertx vertx, VertxTestContext testContext) {
         return vertx.deployVerticle(new DataVerticle())
                 .compose(id -> {
@@ -167,6 +194,47 @@ public class DataVerticleMigrationTest {
                 .mapEmpty();
     }
 
+    private Future<Void> initialize042ShareDatabase(Vertx vertx) {
+        List<String> legacyTables = List.of(
+                "share_job",
+                "seed_node_identity",
+                "installation_identity",
+                "share_source",
+                "node_task_execution",
+                "disk_reservation",
+                "torrent_record",
+                "torrent_statistic_event",
+                "torrent_upload_session"
+        );
+        return Future.succeededFuture()
+                .compose(v -> createTempSqlClient(vertx))
+                .compose(sqlClient -> {
+                    Future<Void> setup = sqlClient.query("""
+                                    CREATE TABLE setting_record (
+                                        %s VARCHAR(255) PRIMARY KEY,
+                                        value TEXT
+                                    )
+                                    """.formatted(SettingRecord.KEY_FIELD)).execute()
+                            .compose(_ -> sqlClient.query("""
+                                    INSERT INTO setting_record (%s, value) VALUES ('version', '0.4.2')
+                                    """.formatted(SettingRecord.KEY_FIELD)).execute())
+                            .compose(_ -> sqlClient.query("""
+                                    INSERT INTO setting_record (%s, value) VALUES ('shareEnabled', 'true')
+                                    """.formatted(SettingRecord.KEY_FIELD)).execute())
+                            .compose(_ -> sqlClient.query("""
+                                    INSERT INTO setting_record (%s, value) VALUES ('uniqueOnly', 'true')
+                                    """.formatted(SettingRecord.KEY_FIELD)).execute())
+                            .mapEmpty();
+                    for (String table : legacyTables) {
+                        setup = setup.compose(_ -> sqlClient.query(
+                                "CREATE TABLE %s (id VARCHAR(64) PRIMARY KEY)".formatted(table)
+                        ).execute().mapEmpty());
+                    }
+                    return setup.eventually(() -> sqlClient.close());
+                })
+                .mapEmpty();
+    }
+
     private Future<SqlClient> createTempSqlClient(Vertx vertx) {
         if (Config.isSqlite()) {
             return Future.succeededFuture(JDBCPool.pool(vertx,
@@ -226,19 +294,39 @@ public class DataVerticleMigrationTest {
         if (Config.isPostgres()) {
             getTablesQuery = """
                     SELECT table_name FROM information_schema.tables
-                    WHERE table_schema = 'public' AND table_name IN ('setting_record', 'telegram_record', 'file_record', 'statistic_record', 'admin_account', 'admin_session', 'admin_bootstrap_token', 'admin_recovery_token', 'admin_security_event', 'share_job', 'seed_node_identity', 'installation_identity', 'share_source', 'node_task_execution', 'disk_reservation', 'torrent_record', 'torrent_statistic_event', 'torrent_upload_session')
+                    WHERE table_schema = 'public' AND table_name IN ('setting_record', 'telegram_record', 'file_record', 'statistic_record', 'admin_account', 'admin_session', 'admin_bootstrap_token', 'admin_recovery_token', 'admin_security_event')
                     """;
         } else if (Config.isMysql()) {
             getTablesQuery = """
                     SELECT table_name FROM information_schema.tables
-                    WHERE table_schema = DATABASE() AND table_name IN ('setting_record', 'telegram_record', 'file_record', 'statistic_record', 'admin_account', 'admin_session', 'admin_bootstrap_token', 'admin_recovery_token', 'admin_security_event', 'share_job', 'seed_node_identity', 'installation_identity', 'share_source', 'node_task_execution', 'disk_reservation', 'torrent_record', 'torrent_statistic_event', 'torrent_upload_session')
+                    WHERE table_schema = DATABASE() AND table_name IN ('setting_record', 'telegram_record', 'file_record', 'statistic_record', 'admin_account', 'admin_session', 'admin_bootstrap_token', 'admin_recovery_token', 'admin_security_event')
                     """;
         } else {
             getTablesQuery = """
                     SELECT name FROM sqlite_master
-                    WHERE type='table' AND name IN ('setting_record', 'telegram_record', 'file_record', 'statistic_record', 'admin_account', 'admin_session', 'admin_bootstrap_token', 'admin_recovery_token', 'admin_security_event', 'share_job', 'seed_node_identity', 'installation_identity', 'share_source', 'node_task_execution', 'disk_reservation', 'torrent_record', 'torrent_statistic_event', 'torrent_upload_session')
+                    WHERE type='table' AND name IN ('setting_record', 'telegram_record', 'file_record', 'statistic_record', 'admin_account', 'admin_session', 'admin_bootstrap_token', 'admin_recovery_token', 'admin_security_event')
                     """;
         }
         return getTablesQuery;
+    }
+
+    private String getLegacyShareTablesQuery() {
+        String tableList = "'share_job', 'seed_node_identity', 'installation_identity', 'share_source', 'node_task_execution', 'disk_reservation', 'torrent_record', 'torrent_statistic_event', 'torrent_upload_session'";
+        if (Config.isPostgres()) {
+            return """
+                    SELECT table_name FROM information_schema.tables
+                    WHERE table_schema = 'public' AND table_name IN (%s)
+                    """.formatted(tableList);
+        } else if (Config.isMysql()) {
+            return """
+                    SELECT table_name FROM information_schema.tables
+                    WHERE table_schema = DATABASE() AND table_name IN (%s)
+                    """.formatted(tableList);
+        } else {
+            return """
+                    SELECT name FROM sqlite_master
+                    WHERE type='table' AND name IN (%s)
+                    """.formatted(tableList);
+        }
     }
 }

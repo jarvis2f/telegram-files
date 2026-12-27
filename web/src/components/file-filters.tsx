@@ -914,27 +914,6 @@ export default function FileFilters({
                   />
                 </div>
               )}
-              {noAccountSpecified && (
-                <div className="flex items-center space-x-2">
-                  <Label
-                    htmlFor="seedOnly"
-                    className="cursor-pointer text-zinc-500"
-                  >
-                    {t("Seed only")}
-                  </Label>
-                  <Switch
-                    id="seedOnly"
-                    checked={localFilters.seedOnly}
-                    onCheckedChange={(checked) => {
-                      setLocalFilters((prev) => ({
-                        ...prev,
-                        seedOnly: checked,
-                        type: checked ? "all" : prev.type,
-                      }));
-                    }}
-                  />
-                </div>
-              )}
             </div>
           </DrawerTitle>
           <DrawerDescription className="mb-3">
@@ -985,7 +964,6 @@ export default function FileFilters({
               telegramId={telegramId}
               chatId={chatId}
               type={filters.type}
-              seedOnly={localFilters.seedOnly}
               onChange={handleTypeChange}
             />
 

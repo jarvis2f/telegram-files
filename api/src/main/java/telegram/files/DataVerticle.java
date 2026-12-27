@@ -18,17 +18,9 @@ import io.vertx.sqlclient.SqlConnectOptions;
 import org.jooq.lambda.tuple.Tuple;
 import telegram.files.repository.*;
 import telegram.files.repository.impl.FileRepositoryImpl;
-import telegram.files.repository.impl.InstallationIdentityRepositoryImpl;
-import telegram.files.repository.impl.NodeTaskRepositoryImpl;
-import telegram.files.repository.impl.ShareRepositoryImpl;
-import telegram.files.repository.impl.ShareSourceRepositoryImpl;
-import telegram.files.repository.impl.SeedNodeIdentityRepositoryImpl;
 import telegram.files.repository.impl.SettingRepositoryImpl;
 import telegram.files.repository.impl.StatisticRepositoryImpl;
 import telegram.files.repository.impl.TelegramRepositoryImpl;
-import telegram.files.repository.impl.TorrentRepositoryImpl;
-import telegram.files.repository.impl.TorrentStatisticEventRepositoryImpl;
-import telegram.files.repository.impl.TorrentUploadSessionRepositoryImpl;
 
 import java.io.File;
 import java.util.List;
@@ -46,22 +38,6 @@ public class DataVerticle extends AbstractVerticle {
     public static SettingRepository settingRepository;
 
     public static StatisticRepository statisticRepository;
-
-    public static ShareRepository shareRepository;
-
-    public static SeedNodeIdentityRepository seedNodeIdentityRepository;
-
-    public static InstallationIdentityRepository installationIdentityRepository;
-
-    public static ShareSourceRepository shareSourceRepository;
-
-    public static NodeTaskRepository nodeTaskRepository;
-
-    public static TorrentRepository torrentRepository;
-
-    public static TorrentStatisticEventRepository torrentStatisticEventRepository;
-
-    public static TorrentUploadSessionRepository torrentUploadSessionRepository;
 
     private static SqlConnectOptions sqlConnectOptions;
 
@@ -87,16 +63,7 @@ public class DataVerticle extends AbstractVerticle {
                 new AdminSessionRecord.AdminSessionRecordDefinition(),
                 new AdminBootstrapTokenRecord.AdminBootstrapTokenRecordDefinition(),
                 new AdminRecoveryTokenRecord.AdminRecoveryTokenRecordDefinition(),
-                new AdminSecurityEventRecord.AdminSecurityEventRecordDefinition(),
-                new ShareJobRecord.ShareJobRecordDefinition(),
-                new SeedNodeIdentityRecord.SeedNodeIdentityRecordDefinition(),
-                new InstallationIdentityRecord.InstallationIdentityRecordDefinition(),
-                new ShareSourceRecord.ShareSourceRecordDefinition(),
-                new NodeTaskExecutionRecord.NodeTaskExecutionRecordDefinition(),
-                new DiskReservationRecord.DiskReservationRecordDefinition(),
-                new TorrentRecord.TorrentRecordDefinition(),
-                new TorrentStatisticEventRecord.TorrentStatisticEventRecordDefinition(),
-                new TorrentUploadSessionRecord.TorrentUploadSessionRecordDefinition()
+                new AdminSecurityEventRecord.AdminSecurityEventRecordDefinition()
         );
     }
 
@@ -106,14 +73,6 @@ public class DataVerticle extends AbstractVerticle {
         telegramRepository = new TelegramRepositoryImpl(pool);
         fileRepository = new FileRepositoryImpl(pool);
         statisticRepository = new StatisticRepositoryImpl(pool);
-        shareRepository = new ShareRepositoryImpl(pool);
-        seedNodeIdentityRepository = new SeedNodeIdentityRepositoryImpl(pool);
-        installationIdentityRepository = new InstallationIdentityRepositoryImpl(pool);
-        shareSourceRepository = new ShareSourceRepositoryImpl(pool);
-        nodeTaskRepository = new NodeTaskRepositoryImpl(pool);
-        torrentRepository = new TorrentRepositoryImpl(pool);
-        torrentStatisticEventRepository = new TorrentStatisticEventRepositoryImpl(pool);
-        torrentUploadSessionRepository = new TorrentUploadSessionRepositoryImpl(pool);
         isCompletelyNewInitialization()
                 .compose(isNew -> createTablesSequentially().map(isNew))
                 .compose(isNew -> settingRepository.<Version>getByKey(SettingKey.version).map(version -> Tuple.tuple(isNew, version)))

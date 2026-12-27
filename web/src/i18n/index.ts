@@ -1,10 +1,8 @@
 import accounts from "./accounts.json";
 import files from "./files.json";
-import sharing from "./sharing.json";
 import common from "./common.json";
 import itAccounts from "./it/accounts.json";
 import itFiles from "./it/files.json";
-import itSharing from "./it/sharing.json";
 import itCommon from "./it/common.json";
 
 export const languages = { en: "English", it: "Italiano", "zh-CN": "简体中文" };
@@ -17,14 +15,12 @@ export const LOCALE_STORAGE_KEY = "telegram-files-locale";
 export const chineseMessages: Record<string, string> = {
   ...accounts,
   ...files,
-  ...sharing,
   ...common,
 };
 
 export const italianMessages: Record<string, string> = {
   ...itAccounts,
   ...itFiles,
-  ...itSharing,
   ...itCommon,
 };
 

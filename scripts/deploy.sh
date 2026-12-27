@@ -76,12 +76,6 @@ check_prerequisites() {
         echo -e "Please install the Docker Compose plugin or standalone docker-compose."
         exit 1
     fi
-
-    if ! command -v python3 >/dev/null 2>&1; then
-        echo -e "${RED}Error: Python 3 (python3) is not installed.${NC}"
-        echo -e "Python 3 is required for qBittorrent password hashing. Please install python3 first."
-        exit 1
-    fi
 }
 
 # Ensure compose and script files exist in working directory
@@ -113,32 +107,6 @@ ensure_files() {
     if [ ! -f ".env.example" ]; then
         curl -fsSL "https://raw.githubusercontent.com/jarvis2f/telegram-files/${ref}/.env.example" -o .env.example 2>/dev/null || \
         curl -fsSL "https://raw.githubusercontent.com/jarvis2f/telegram-files/main/.env.example" -o .env.example 2>/dev/null || true
-    fi
-}
-
-# Helper function to generate PBKDF2 hash for qBittorrent password
-generate_qbit_pbkdf2() {
-    local pass="$1"
-    QBIT_PASSWORD="$pass" python3 - <<'PY'
-import base64
-import hashlib
-import os
-
-password = os.environ["QBIT_PASSWORD"].encode()
-salt = os.urandom(16)
-digest = hashlib.pbkdf2_hmac("sha512", password, salt, 100_000)
-print(f"@ByteArray({base64.b64encode(salt).decode()}:{base64.b64encode(digest).decode()})")
-PY
-}
-
-# Helper function to generate a 32-byte Base64 key for SECRET_STORE_MASTER_KEY
-generate_master_key() {
-    if command -v openssl >/dev/null 2>&1; then
-        openssl rand -base64 32 | tr -d '\r\n'
-    elif [ -c /dev/urandom ]; then
-        head -c 32 /dev/urandom | base64 | tr -d '\r\n'
-    else
-        echo "fallback_key_32_bytes_base64_encoded="
     fi
 }
 
@@ -312,28 +280,6 @@ configure_env() {
     esac
     echo ""
 
-    # 5. P2P Share / Torrent Module
-    echo -e "${CYAN}5. P2P / Torrent Sharing Module (Optional)${NC}"
-    share_choice=$(read_tty "$(echo -e "${BOLD}Enable P2P sharing & torrent module? (y/N)${NC} [Default: ${CYAN}N${NC}]: ")")
-    case "$share_choice" in
-        [yY][eE][sS]|[yY])
-            SHARE_ENABLED="true"
-            SECRET_STORE_MASTER_KEY="${SECRET_STORE_MASTER_KEY:-$(generate_master_key)}"
-            SEED_PLATFORM_URL=$(prompt_value "SEED Platform URL" "${SEED_PLATFORM_URL:-https://tele-seed.com}")
-            PEER_LISTEN_PORT=$(prompt_value "P2P Listen Port" "${PEER_LISTEN_PORT:-51413}")
-            AUTO_QBIT_PASS="${QBITTORRENT_PASSWORD:-$(generate_password)}"
-            QBITTORRENT_PASSWORD=$(prompt_value "qBittorrent WebUI password" "$AUTO_QBIT_PASS")
-            ACTIVE_PROFILES+=("share")
-            ;;
-        *)
-            SHARE_ENABLED="false"
-            SECRET_STORE_MASTER_KEY=""
-            SEED_PLATFORM_URL=""
-            PEER_LISTEN_PORT="51413"
-            QBITTORRENT_PASSWORD=""
-            ;;
-    esac
-
     # Join profiles into comma separated string
     COMPOSE_PROFILES_VAL=""
     if [ ${#ACTIVE_PROFILES[@]} -gt 0 ]; then
@@ -363,77 +309,11 @@ DB_USER=${DB_USER}
 DB_PASSWORD=${DB_PASSWORD}
 DB_NAME=${DB_NAME}
 
-# Shared-node / Torrent Module
-SHARE_ENABLED=${SHARE_ENABLED}
-SECRET_STORE_MASTER_KEY=${SECRET_STORE_MASTER_KEY}
-SEED_PLATFORM_URL=${SEED_PLATFORM_URL}
-PEER_LISTEN_PORT=${PEER_LISTEN_PORT}
-QBITTORRENT_PASSWORD=${QBITTORRENT_PASSWORD}
-
 # Docker Compose Profiles
 COMPOSE_PROFILES=${COMPOSE_PROFILES_VAL}
 EOF
 
     echo -e "\n${GREEN}✓ Configuration saved successfully to .env!${NC}\n"
-}
-
-# Pre-initialize qBittorrent configuration for seamless authentication in Docker
-setup_qbittorrent_config() {
-    if [ "$SHARE_ENABLED" = "true" ]; then
-        local data_dir="${DATA_DIR:-./data}"
-        local qbit_dir="${data_dir}/qbittorrent/config/qBittorrent"
-        local qbit_conf="${qbit_dir}/qBittorrent.conf"
-        local peer_port="${PEER_LISTEN_PORT:-51413}"
-        local qbit_user="${QBITTORRENT_USERNAME:-admin}"
-        local qbit_pass="${QBITTORRENT_PASSWORD:-}"
-
-        if [ -z "$qbit_pass" ]; then
-            qbit_pass="$(generate_password)"
-            QBITTORRENT_PASSWORD="$qbit_pass"
-            # Update QBITTORRENT_PASSWORD in .env if .env exists
-            if [ -f .env ]; then
-                if grep -q '^QBITTORRENT_PASSWORD=' .env; then
-                    sed -i.bak "s|^QBITTORRENT_PASSWORD=.*|QBITTORRENT_PASSWORD=${qbit_pass}|" .env 2>/dev/null || true
-                    rm -f .env.bak 2>/dev/null || true
-                else
-                    echo "QBITTORRENT_PASSWORD=${qbit_pass}" >> .env
-                fi
-            fi
-        fi
-
-        mkdir -p "$qbit_dir" "${data_dir}/shared"
-
-        local qbit_hash
-        qbit_hash="$(generate_qbit_pbkdf2 "$qbit_pass")"
-
-        local tmp_conf
-        tmp_conf="$(mktemp 2>/dev/null || echo "${qbit_conf}.tmp")"
-
-        if [ -f "$qbit_conf" ]; then
-            sed '/^WebUI\\Username=/d;/^WebUI\\Password_PBKDF2=/d;/^WebUI\\HostHeaderValidation=/d;/^WebUI\\ServerDomains=/d;/^WebUI\\Port=/d;/^WebUI\\UseUPnP=/d;/^Session\\Port=/d;/^Session\\DefaultSavePath=/d;/^WebUI\\AuthSubnetWhitelist=/d;/^WebUI\\AuthSubnetWhitelistEnabled=/d;/^WebUI\\LocalHostAuth=/d' "$qbit_conf" > "$tmp_conf"
-        else
-            : > "$tmp_conf"
-        fi
-
-        grep -q '^\[LegalNotice\]' "$tmp_conf" || printf '\n[LegalNotice]\nAccepted=true\n' >> "$tmp_conf"
-        grep -q '^\[Preferences\]' "$tmp_conf" || printf '\n[Preferences]\n' >> "$tmp_conf"
-
-        cat >> "$tmp_conf" <<EOF
-Session\\DefaultSavePath=/downloads
-Session\\Port=$peer_port
-WebUI\\Username=$qbit_user
-WebUI\\Password_PBKDF2="$qbit_hash"
-WebUI\\HostHeaderValidation=true
-WebUI\\ServerDomains="telegram-files-qbittorrent;localhost;127.0.0.1"
-WebUI\\Port=8080
-WebUI\\UseUPnP=false
-EOF
-
-        mv "$tmp_conf" "$qbit_conf"
-        chmod 600 "$qbit_conf" 2>/dev/null || true
-
-        echo -e "${GREEN}✓ qBittorrent WebUI configuration initialized successfully.${NC}"
-    fi
 }
 
 # Action: Start / Deploy
@@ -450,7 +330,6 @@ do_start() {
     fi
 
     ensure_files "${GIT_REF:-main}"
-    setup_qbittorrent_config
 
     echo -e "${CYAN}Starting Telegram Files service (Image Tag: ${IMAGE_TAG:-latest})...${NC}"
     $DOCKER_COMPOSE_CMD up -d
@@ -486,7 +365,6 @@ do_update() {
         set +a
     fi
     ensure_files "${GIT_REF:-main}"
-    setup_qbittorrent_config
     echo -e "${CYAN}Pulling latest Docker images (Tag: ${IMAGE_TAG:-latest})...${NC}"
     $DOCKER_COMPOSE_CMD pull
     echo -e "${CYAN}Restarting containers...${NC}"

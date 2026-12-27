@@ -10,24 +10,16 @@ import cn.hutool.log.dialect.jdk.JdkLog;
 import com.openai.models.ChatModel;
 import io.vertx.core.DeploymentOptions;
 import io.vertx.core.ThreadingModel;
-import telegram.files.share.ShareConfiguration;
-import telegram.files.share.TorrentConfiguration;
-import telegram.files.share.security.AesGcmSecretStore;
-import telegram.files.share.security.SecretStore;
 import telegram.files.security.RedactingFormatter;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.channels.ClosedChannelException;
-import java.nio.file.Path;
 import java.util.Arrays;
-import java.util.Base64;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.logging.*;
-import javax.crypto.spec.SecretKeySpec;
 
 public class Config {
     public static final String LOG_LEVEL = StrUtil.blankToDefault(System.getenv("LOG_LEVEL"), "INFO");
@@ -89,19 +81,6 @@ public class Config {
             System.getenv("FILE_READS_PER_MINUTE"), 120
     );
 
-    public static final int SHARE_HEARTBEAT_INTERVAL_SECONDS = Convert.toInt(
-            System.getenv("SHARE_HEARTBEAT_INTERVAL_SECONDS"), 30
-    );
-
-    public static final int PEER_LISTEN_PORT = Convert.toInt(
-            System.getenv("PEER_LISTEN_PORT"), 51413
-    );
-
-    public static final int SHARE_STATISTICS_ROLLOUT_PERCENT = Convert.toInt(
-            System.getenv("SHARE_STATISTICS_ROLLOUT_PERCENT"),
-            "prod".equals(APP_ENV) ? 0 : 100
-    );
-
     public static final String OPENAI_MODEL = StrUtil.blankToDefault(System.getenv("OPENAI_MODEL"), ChatModel.GPT_4O_MINI.asString());
 
     public static final DeploymentOptions VIRTUAL_THREAD_DEPLOYMENT_OPTIONS = new DeploymentOptions()
@@ -127,13 +106,6 @@ public class Config {
             || FILE_READS_PER_MINUTE <= 0) {
             throw new RuntimeException("HTTP limits must be positive");
         }
-        if (SHARE_HEARTBEAT_INTERVAL_SECONDS < 5 || SHARE_HEARTBEAT_INTERVAL_SECONDS > 600
-            || PEER_LISTEN_PORT < 1 || PEER_LISTEN_PORT > 65535) {
-            throw new RuntimeException("Share heartbeat interval or Peer listen port is invalid");
-        }
-        if (SHARE_STATISTICS_ROLLOUT_PERCENT < 0 || SHARE_STATISTICS_ROLLOUT_PERCENT > 100) {
-            throw new RuntimeException("SHARE_STATISTICS_ROLLOUT_PERCENT must be between 0 and 100");
-        }
 
         if (!FileUtil.exist(APP_ROOT)) {
             FileUtil.mkdir(APP_ROOT);
@@ -150,35 +122,6 @@ public class Config {
 
     public static boolean isProd() {
         return "prod".equals(APP_ENV);
-    }
-
-    public static ShareConfiguration shareConfiguration() {
-        return ShareConfiguration.from(
-                System.getenv(),
-                Path.of(APP_ROOT),
-                Path.of(TELEGRAM_ROOT)
-        );
-    }
-
-    public static TorrentConfiguration torrentConfiguration(ShareConfiguration shareConfiguration) {
-        return TorrentConfiguration.from(System.getenv(), shareConfiguration.sharedRoot());
-    }
-
-    public static SecretStore shareSecretStore() {
-        String raw = System.getenv("SECRET_STORE_MASTER_KEY");
-        if (StrUtil.isBlank(raw)) {
-            throw new IllegalStateException("SECRET_STORE_MASTER_KEY is required when sharing is enabled");
-        }
-        byte[] key;
-        try {
-            key = Base64.getDecoder().decode(raw);
-        } catch (IllegalArgumentException exception) {
-            throw new IllegalStateException("SECRET_STORE_MASTER_KEY must be valid Base64", exception);
-        }
-        if (key.length != 32) {
-            throw new IllegalStateException("SECRET_STORE_MASTER_KEY must decode to 32 bytes");
-        }
-        return new AesGcmSecretStore(Map.of(1, new SecretKeySpec(key, "AES")), 1);
     }
 
     private static Set<String> parseCsv(String value) {

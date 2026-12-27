@@ -47,10 +47,8 @@ import telegram.files.security.auth.AdminAuthModels.AuthException;
 import telegram.files.security.auth.AdminAuthModels.BootstrapState;
 import telegram.files.security.auth.AdminAuthModels.IssuedSession;
 import telegram.files.security.auth.AdminAuthService;
-import telegram.files.share.UnifiedFileDownloadService;
 
 import java.net.URI;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.*;
@@ -71,12 +69,6 @@ public class HttpVerticle extends AbstractVerticle {
     private final List<String> unboundClients = new ArrayList<>();
 
     private final FileRouteHandler fileRouteHandler = new FileRouteHandler();
-
-    private UnifiedFileDownloadService unifiedFileDownloadService;
-
-    void configureUnifiedFileDownloadService(UnifiedFileDownloadService service) {
-        this.unifiedFileDownloadService = service;
-    }
 
     private static final String SESSION_COOKIE_NAME = "tf";
 
@@ -201,25 +193,6 @@ public class HttpVerticle extends AbstractVerticle {
         router.post("/auth/logout-all").handler(this::handleLogoutAll);
         router.post("/auth/password").handler(this::handlePasswordChange);
 
-        router.post("/share/device/authorize").handler(this::handleShareDeviceAuthorize);
-        router.get("/share/device/status").handler(ctx -> requestShareCommand(
-                ctx, EventEnum.SHARE_DEVICE_STATUS, new JsonObject()
-        ));
-        router.post("/share/device/cancel").handler(ctx -> requestShareCommand(
-                ctx, EventEnum.SHARE_DEVICE_CANCEL, new JsonObject()
-        ));
-        router.delete("/share/node").handler(ctx -> requestShareCommand(
-                ctx, EventEnum.SHARE_NODE_UNBIND, new JsonObject()
-        ));
-        router.put("/share/node/name").handler(this::handleShareNodeRename);
-        router.get("/share/resources").handler(this::handleShareResourceList);
-        router.get("/share/publication-policy").handler(ctx -> requestShareCommand(
-                ctx, EventEnum.SHARE_PUBLICATION_POLICY, new JsonObject()
-        ));
-        router.post("/share/resources").handler(this::handleShareResourcePublish);
-        router.put("/share/resources/:sourceId").handler(this::handleShareResourceUpdate);
-        router.delete("/share/resources/:sourceId").handler(this::handleShareResourceRevoke);
-
         router.get("/").handler(ctx -> ctx.response().end("Hello World!"));
         router.get("/settings").handler(this::handleSettings);
         router.post("/settings/create").handler(this::handleSettingsCreate);
@@ -252,7 +225,6 @@ public class HttpVerticle extends AbstractVerticle {
         router.post("/files/start-download-multiple").handler(this::handleFileStartDownloadMultiple);
         router.post("/files/cancel-download-multiple").handler(this::handleFileCancelDownloadMultiple);
         router.post("/files/toggle-pause-download-multiple").handler(this::handleFileTogglePauseDownloadMultiple);
-        router.post("/files/set-upload-limit-multiple").handler(this::handleFileSetUploadLimitMultiple);
         router.post("/files/remove-multiple").handler(this::handleFileRemoveMultiple);
         router.post("/files/update-tags").handler(this::handleFileTagsUpdateMultiple);
         router.post("/file/:uniqueId/update-tags").handler(this::handleFileTagsUpdate);
@@ -516,68 +488,6 @@ public class HttpVerticle extends AbstractVerticle {
                     ctx.response().setStatusCode(204).end();
                 })
                 .onFailure(failure -> respondFailure(ctx, failure));
-    }
-
-    private void handleShareDeviceAuthorize(RoutingContext ctx) {
-        JsonObject body = requestBody(ctx);
-        if (body != null) {
-            requestShareCommand(ctx, EventEnum.SHARE_DEVICE_AUTHORIZE, body);
-        }
-    }
-
-    private void handleShareNodeRename(RoutingContext ctx) {
-        JsonObject body = requestBody(ctx);
-        if (body != null) {
-            requestShareCommand(ctx, EventEnum.SHARE_NODE_RENAME, body);
-        }
-    }
-
-    private void handleShareResourcePublish(RoutingContext ctx) {
-        JsonObject body = requestBody(ctx);
-        if (body != null) {
-            requestShareCommand(ctx, EventEnum.SHARE_RESOURCE_PUBLISH, body);
-        }
-    }
-
-    private void handleShareResourceList(RoutingContext ctx) {
-        requestShareCommand(
-                ctx,
-                EventEnum.SHARE_RESOURCE_LIST,
-                new JsonObject()
-                        .put("page", Convert.toInt(ctx.request().getParam("page"), 1))
-                        .put("pageSize", Convert.toInt(ctx.request().getParam("pageSize"), 10))
-        );
-    }
-
-    private void handleShareResourceUpdate(RoutingContext ctx) {
-        JsonObject body = requestBody(ctx);
-        if (body != null) {
-            body.put("sourceId", ctx.pathParam("sourceId"));
-            requestShareCommand(ctx, EventEnum.SHARE_RESOURCE_UPDATE, body);
-        }
-    }
-
-    private void handleShareResourceRevoke(RoutingContext ctx) {
-        requestShareCommand(
-                ctx,
-                EventEnum.SHARE_RESOURCE_REVOKE,
-                new JsonObject().put("sourceId", ctx.pathParam("sourceId"))
-        );
-    }
-
-    private void requestShareCommand(RoutingContext ctx, EventEnum event, JsonObject body) {
-        if (!Config.shareConfiguration().enabled()) {
-            respondJson(ctx, 404, "SHARE_DISABLED", "Share module is disabled");
-            return;
-        }
-        vertx.eventBus().<JsonObject>request(event.address(), body)
-                .onSuccess(message -> ctx.json(message.body()))
-                .onFailure(failure -> respondJson(
-                        ctx,
-                        400,
-                        "SHARE_COMMAND_FAILED",
-                        failure.getMessage() == null ? "Share command failed" : failure.getMessage()
-                ));
     }
 
     private boolean acquire(
@@ -922,14 +832,7 @@ public class HttpVerticle extends AbstractVerticle {
                         if (object.containsKey(key)) {
                             continue;
                         }
-                        if ("shareEnabled".equals(key)) {
-                            object.put("shareEnabled", Config.shareConfiguration().enabled());
-                            continue;
-                        }
                         object.put(key, SettingKey.valueOf(key).defaultValue);
-                    }
-                    if (keys.contains("shareEnabled")) {
-                        object.put("shareEnabled", Config.shareConfiguration().enabled());
                     }
                     ctx.json(object);
                 })
@@ -1091,14 +994,6 @@ public class HttpVerticle extends AbstractVerticle {
         Long telegramId = Convert.toLong(ctx.pathParam("telegramId"), -1L);
         Long chatId = Convert.toLong(ctx.pathParam("chatId"), -1L);
         if (offline) {
-            if (Convert.toBool(ctx.queryParams().get("seedOnly"), false)) {
-                Map<String, String> filter = new HashMap<>();
-                ctx.queryParams().forEach(entry -> filter.put(entry.getKey(), entry.getValue()));
-                DataVerticle.torrentRepository.countSeedOnlyWithType(filter)
-                        .onSuccess(ctx::json)
-                        .onFailure(ctx::fail);
-                return;
-            }
             DataVerticle.fileRepository.countWithType(telegramId, chatId)
                     .onSuccess(ctx::json)
                     .onFailure(ctx::fail);
@@ -1252,13 +1147,8 @@ public class HttpVerticle extends AbstractVerticle {
         if (StrUtil.isBlank(rawPath)) {
             throw new IllegalArgumentException("File path is missing");
         }
-        List<Path> roots = new ArrayList<>();
-        roots.add(Path.of(Config.TELEGRAM_ROOT));
-        Path sharedRoot = Config.shareConfiguration().sharedRoot();
-        if (Files.isDirectory(sharedRoot)) {
-            roots.add(sharedRoot);
-        }
-        return new SafePathResolver(roots).requireAllowedRegularFile(Path.of(rawPath));
+        return new SafePathResolver(List.of(Path.of(Config.TELEGRAM_ROOT)))
+                .requireAllowedRegularFile(Path.of(rawPath));
     }
 
     private void handleFileStartDownload(RoutingContext ctx) {
@@ -1322,7 +1212,7 @@ public class HttpVerticle extends AbstractVerticle {
     }
 
     private void handleFileStartDownloadMultiple(RoutingContext ctx) {
-        handleFileControlMultiple(ctx, (telegramVerticle, file) -> {
+        handleFileMultiple(ctx, (telegramVerticle, file) -> {
             Long chatId = file.getLong("chatId");
             Long messageId = file.getLong("messageId");
             Integer fileId = file.getInteger("fileId");
@@ -1330,17 +1220,17 @@ public class HttpVerticle extends AbstractVerticle {
                 return Future.failedFuture("Invalid parameters");
             }
             return telegramVerticle.startDownload(chatId, messageId, fileId);
-        }, null);
+        });
     }
 
     private void handleFileCancelDownloadMultiple(RoutingContext ctx) {
-        handleFileControlMultiple(ctx, (telegramVerticle, file) -> {
+        handleFileMultiple(ctx, (telegramVerticle, file) -> {
             Integer fileId = file.getInteger("fileId");
             if (fileId == null) {
                 return Future.failedFuture("Invalid parameters");
             }
             return telegramVerticle.cancelDownload(fileId);
-        }, "CANCEL_V1");
+        });
     }
 
     private void handleFileTogglePauseDownloadMultiple(RoutingContext ctx) {
@@ -1351,30 +1241,13 @@ public class HttpVerticle extends AbstractVerticle {
             return;
         }
 
-        handleFileControlMultiple(ctx, (telegramVerticle, file) -> {
+        handleFileMultiple(ctx, (telegramVerticle, file) -> {
             Integer fileId = file.getInteger("fileId");
             if (fileId == null) {
                 return Future.failedFuture("Invalid parameters");
             }
             return telegramVerticle.togglePauseDownload(fileId, isPaused);
-        }, isPaused ? "PAUSE_V1" : "RESUME_V1");
-    }
-
-    private void handleFileSetUploadLimitMultiple(RoutingContext ctx) {
-        JsonObject body = ctx.body().asJsonObject();
-        Long uploadLimitBytesPerSecond = Convert.toLong(
-                body == null ? null : body.getValue("uploadLimitBytesPerSecond")
-        );
-        if (uploadLimitBytesPerSecond == null || uploadLimitBytesPerSecond < 0) {
-            ctx.fail(400);
-            return;
-        }
-        handleFileControlMultiple(
-                ctx,
-                (_, _) -> Future.failedFuture("Upload limit is only supported for seed resources"),
-                "SET_UPLOAD_LIMIT_V1",
-                uploadLimitBytesPerSecond
-        );
+        });
     }
 
     private void handleFileRemoveMultiple(RoutingContext ctx) {
@@ -1432,60 +1305,6 @@ public class HttpVerticle extends AbstractVerticle {
                     ctx.response()
                             .setStatusCode(400)
                             .end(JsonObject.of("error", "Part of the files failed to process: %s".formatted(r.getMessage())).encode());
-                });
-    }
-
-    private void handleFileControlMultiple(
-            RoutingContext ctx,
-            Function2<TelegramVerticle, JsonObject, Future<?>> telegramHandler,
-            String seedControlType
-    ) {
-        handleFileControlMultiple(ctx, telegramHandler, seedControlType, 0);
-    }
-
-    private void handleFileControlMultiple(
-            RoutingContext ctx,
-            Function2<TelegramVerticle, JsonObject, Future<?>> telegramHandler,
-            String seedControlType,
-            long uploadLimitBytesPerSecond
-    ) {
-        JsonObject body = ctx.body().asJsonObject();
-        JsonArray files = body == null ? null : body.getJsonArray("files");
-        if (CollUtil.isEmpty(files)) {
-            ctx.fail(400);
-            return;
-        }
-        Future.all(files.stream()
-                        .filter(JsonObject.class::isInstance)
-                        .map(JsonObject.class::cast)
-                        .map(file -> {
-                            Long telegramId = file.getLong("telegramId");
-                            if (telegramId != null && telegramId != 0) {
-                                return telegramHandler.apply(TelegramVerticles.getOrElseThrow(telegramId), file);
-                            }
-                            if (unifiedFileDownloadService == null) {
-                                return Future.failedFuture("Seed control is unavailable");
-                            }
-                            String uniqueId = file.getString("uniqueId", "");
-                            if (!uniqueId.startsWith("seed:")) {
-                                return Future.failedFuture("Seed resource is invalid");
-                            }
-                            String resourceId = uniqueId.substring("seed:".length());
-                            return seedControlType == null
-                                    ? unifiedFileDownloadService.startSeedResource(resourceId)
-                                    : unifiedFileDownloadService.controlSeedResource(
-                                            resourceId,
-                                            seedControlType,
-                                            uploadLimitBytesPerSecond
-                                    );
-                        })
-                        .toList())
-                .onSuccess(ctx::json)
-                .onFailure(failure -> {
-                    log.error(failure, "Failed to control multiple files: {}", failure.getMessage());
-                    ctx.response().setStatusCode(400).end(JsonObject.of(
-                            "error", "Part of the files failed to process: " + failure.getMessage()
-                    ).encode());
                 });
     }
 

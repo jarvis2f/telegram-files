@@ -18,7 +18,7 @@ import { SettingsDialog } from "@/components/settings-dialog";
 import prettyBytes from "pretty-bytes";
 import ChatSelect from "@/components/chat-select";
 import Link from "next/link";
-import { PlatformTelegramIcon } from "@/components/platform-telegram-icon";
+import TelegramIcon from "@/components/telegram-icon";
 import AutomationDialog from "@/components/automation-dialog";
 import useIsMobile from "@/hooks/use-is-mobile";
 import { useState } from "react";
@@ -27,7 +27,6 @@ import ThemeToggleButton from "@/components/theme-toggle-button";
 import AccountSelect from "@/components/account-select";
 import { useSearchParams } from "next/navigation";
 import { useSettings } from "@/hooks/use-settings";
-import { PlatformBindingShortcut } from "@/components/platform-binding-shortcut";
 
 export function Header() {
   const { t } = useI18n();
@@ -54,7 +53,7 @@ export function Header() {
               aria-label={t("Home")}
               className="hidden md:inline-flex"
             >
-              <PlatformTelegramIcon className="size-6" />
+              <TelegramIcon className="size-6" />
             </Link>
 
             <div className="w-full md:w-auto">
@@ -138,8 +137,6 @@ export function Header() {
             <LanguageSwitcher />
 
             <ThemeToggleButton />
-
-            <PlatformBindingShortcut />
 
             <SettingsDialog />
           </div>

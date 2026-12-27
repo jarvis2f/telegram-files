@@ -120,18 +120,6 @@ tasks.named('processResources') {
     }
 }
 
-tasks.register('syncSeedContracts', Sync) {
-    def sourceDir = providers.environmentVariable('TELEGRAM_SEED_CONTRACT_DIR')
-            .orElse(layout.projectDirectory.dir('../../telegram-seed/packages/contracts/artifacts/v1').asFile.absolutePath)
-    from(sourceDir)
-    into(layout.projectDirectory.dir('contracts/telegram-seed-v1'))
-    doFirst {
-        if (!file(sourceDir.get()).isDirectory()) {
-            throw new GradleException("telegram-seed contract artifact not found: ${sourceDir.get()}")
-        }
-    }
-}
-
 shadowJar {
     filesMatching('META-INF/*.kotlin_module') {
         duplicatesStrategy = DuplicatesStrategy.INCLUDE

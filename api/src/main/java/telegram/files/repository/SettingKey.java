@@ -37,8 +37,7 @@ public enum SettingKey {
      * Speed units for displaying download speed, e.g., "bits" or "bytes"
      */
     speedUnits(Function.identity(), "bits"),
-    tags(value -> StrUtil.isBlank(value) ? null : StrUtil.split(value, ",")),
-    shareEnabled(Convert::toBool, false);
+    tags(value -> StrUtil.isBlank(value) ? null : StrUtil.split(value, ","));
 
     public final Function<String, ?> converter;
 

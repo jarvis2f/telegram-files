@@ -10,7 +10,6 @@ import FileExtra from "@/components/file-extra";
 import FileImage from "../file-image";
 import { TooltipWrapper } from "@/components/ui/tooltip";
 import { Badge } from "@/components/ui/badge";
-import { FileSharing, FileSource } from "@/components/file-provenance";
 import { Progress } from "@/components/ui/progress";
 import FileTags from "@/components/file-tags";
 import { useI18n } from "@/hooks/use-i18n";
@@ -120,14 +119,6 @@ export function FileCard({
                   <span className="text-xs text-muted-foreground">
                     {prettyBytes(file.size, { locale })} • {t(file.type)}
                   </span>
-                  <div className="flex min-h-5 items-center gap-2">
-                    <FileSource
-                      file={file}
-                      className="justify-start"
-                      showEmpty={false}
-                    />
-                    <FileSharing file={file} showEmpty={false} />
-                  </div>
                   <div className="flex items-center gap-1">
                     <FileStatus file={file} className="justify-start" />
                     {file.loaded && (

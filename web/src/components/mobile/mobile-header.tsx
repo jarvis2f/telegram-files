@@ -15,7 +15,7 @@ import { useWebsocket } from "@/hooks/use-websocket";
 import { useTelegramAccount } from "@/hooks/use-telegram-account";
 import prettyBytes from "pretty-bytes";
 import Link from "next/link";
-import { PlatformTelegramIcon } from "@/components/platform-telegram-icon";
+import TelegramIcon from "@/components/telegram-icon";
 import { Button } from "@/components/ui/button";
 import {
   Drawer,
@@ -137,7 +137,7 @@ export function MobileHeader() {
       <CardContent className="p-4">
         <div className="flex w-full items-center justify-between">
           <Link href={"/"} aria-label={t("Home")} className="inline-flex">
-            <PlatformTelegramIcon className="size-6" />
+            <TelegramIcon className="size-6" />
           </Link>
 
           {accountDownloadSpeed !== 0 ? (
