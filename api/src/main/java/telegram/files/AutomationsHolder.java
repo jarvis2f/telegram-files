@@ -5,6 +5,7 @@ import cn.hutool.log.Log;
 import cn.hutool.log.LogFactory;
 import io.vertx.core.Future;
 import io.vertx.core.json.Json;
+import telegram.files.repository.FileRecord;
 import telegram.files.repository.SettingAutoRecords;
 import telegram.files.repository.SettingKey;
 
@@ -28,6 +29,19 @@ public class AutomationsHolder {
 
     public SettingAutoRecords autoRecords() {
         return AUTO_RECORDS;
+    }
+
+    public Future<SettingAutoRecords.Automation> getTransferAutomation(FileRecord fileRecord) {
+        boolean isComment = fileRecord.threadChatId() != 0
+                            && fileRecord.messageThreadId() != 0
+                            && fileRecord.threadChatId() == fileRecord.chatId();
+        Future<FileRecord> mainFileRecord = isComment
+                ? DataVerticle.fileRepository.getMainFileByThread(fileRecord.telegramId(), fileRecord.threadChatId(), fileRecord.messageThreadId())
+                : Future.succeededFuture(fileRecord);
+        return mainFileRecord.map(record -> {
+            SettingAutoRecords.Automation automation = record == null ? null : AUTO_RECORDS.getItem(record.telegramId(), record.chatId());
+            return automation != null && automation.transfer.enabled ? automation : null;
+        });
     }
 
     public void registerOnRemoveListener(Consumer<List<SettingAutoRecords.Automation>> onRemove) {

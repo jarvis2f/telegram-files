@@ -730,6 +730,30 @@ public class FileRepositoryImpl extends AbstractSqlRepository implements FileRep
     }
 
     @Override
+    public Future<Void> updateSource(FileRecord fileRecord) {
+        return SqlTemplate
+                .forUpdate(sqlClient, """
+                        UPDATE file_record SET id = #{id},
+                                               telegram_id = #{telegram_id},
+                                               chat_id = #{chat_id},
+                                               message_id = #{message_id},
+                                               media_album_id = #{media_album_id},
+                                               date = #{date},
+                                               has_sensitive_content = #{has_sensitive_content},
+                                               caption = #{caption},
+                                               thread_chat_id = #{thread_chat_id},
+                                               message_thread_id = #{message_thread_id},
+                                               reaction_count = #{reaction_count}
+                        WHERE unique_id = #{unique_id}
+                        """)
+                .mapFrom(FileRecord.PARAM_MAPPER)
+                .execute(fileRecord)
+                .compose(_ -> this.syncAlbumData(fileRecord))
+                .onFailure(err -> log.error("Failed to update file record source: %s".formatted(err.getMessage())))
+                .mapEmpty();
+    }
+
+    @Override
     public Future<Integer> updateAlbumDataByMediaAlbumId(long mediaAlbumId, String caption, long reactionCount) {
         if (mediaAlbumId <= 0) {
             return Future.succeededFuture(0);

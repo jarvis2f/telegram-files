@@ -55,6 +55,8 @@ public interface FileRepository {
 
     Future<Void> updateFileId(int fileId, String uniqueId);
 
+    Future<Void> updateSource(FileRecord fileRecord);
+
     Future<Integer> updateAlbumDataByMediaAlbumId(long mediaAlbumId, String caption, long reactionCount);
 
     Future<Void> updateTags(String uniqueId, String tags);

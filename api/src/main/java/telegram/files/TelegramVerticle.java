@@ -462,7 +462,9 @@ public class TelegramVerticle extends AbstractVerticle {
                     return DataVerticle.fileRepository.createIfNotExist(fileRecord)
                             .compose(created -> {
                                 if (!created) {
-                                    return DataVerticle.fileRepository.updateFileId(fileRecord.id(), fileRecord.uniqueId());
+                                    return dbFileRecord == null
+                                            ? DataVerticle.fileRepository.updateFileId(fileRecord.id(), fileRecord.uniqueId())
+                                            : updateSource(dbFileRecord, fileRecord).mapEmpty();
                                 }
                                 return Future.succeededFuture();
                             })
@@ -1404,30 +1406,63 @@ public class TelegramVerticle extends AbstractVerticle {
         );
     }
 
+    private Future<Boolean> updateSource(FileRecord current, FileRecord source) {
+        boolean sameMessage = current.telegramId() == source.telegramId()
+                              && current.chatId() == source.chatId()
+                              && current.messageId() == source.messageId();
+        boolean movable = !sameMessage
+                          && current.uniqueId().equals(source.uniqueId())
+                          && current.isTransferStatus(FileRecord.TransferStatus.idle);
+        return (movable
+                ? AutomationsHolder.INSTANCE.getTransferAutomation(current).map(Objects::isNull)
+                : Future.succeededFuture(false))
+                .compose(moved -> (moved
+                        ? DataVerticle.fileRepository.updateSource(source)
+                        : DataVerticle.fileRepository.updateFileId(source.id(), source.uniqueId())).map(moved));
+    }
+
+    private FileRecord convertFileRecord(TdApi.Message message, TdApi.MessageThreadInfo messageThreadInfo) {
+        return TdApiHelp.getFileHandler(message)
+                .orElseThrow(() -> VertxException.noStackTrace("not support message type"))
+                .convertFileRecord(telegramRecord.id())
+                .withThreadInfo(messageThreadInfo);
+    }
+
+    private static Future<JsonObject> completedStatus(String uniqueId) {
+        return DataVerticle.fileRepository.getByUniqueId(uniqueId)
+                .map(fileRecord -> JsonObject.of("downloadStatus", fileRecord.downloadStatus(),
+                        "localPath", fileRecord.localPath(),
+                        "completionDate", fileRecord.completionDate()));
+    }
+
     private Future<Void> syncFileDownloadStatus(TdApi.File file, TdApi.Message message, TdApi.MessageThreadInfo messageThreadInfo) {
         return DataVerticle.fileRepository
                 .getByUniqueId(file.remote.uniqueId)
                 .compose(fileRecord -> {
                     if (fileRecord != null) {
-                        return DataVerticle.fileRepository.updateDownloadStatus(
+                        if (fileRecord.isDownloadStatus(FileRecord.DownloadStatus.completed)
+                            && fileRecord.isTransferStatus(FileRecord.TransferStatus.completed)) {
+                            return Future.succeededFuture();
+                        }
+                        Future<JsonObject> statusUpdated = DataVerticle.fileRepository.updateDownloadStatus(
                                 file.id,
                                 file.remote.uniqueId,
                                 file.local.path,
                                 FileRecord.DownloadStatus.completed,
                                 System.currentTimeMillis()
                         );
+                        if (message == null) {
+                            return statusUpdated;
+                        }
+                        return statusUpdated.compose(updated -> updateSource(fileRecord, convertFileRecord(message, messageThreadInfo))
+                                .compose(moved -> moved ? completedStatus(fileRecord.uniqueId()) : Future.succeededFuture(updated)));
                     }
 
                     if (message == null) {
                         return Future.failedFuture("File not found");
                     }
 
-                    fileRecord = TdApiHelp.getFileHandler(message)
-                            .orElseThrow(() -> VertxException.noStackTrace("not support message type"))
-                            .convertFileRecord(telegramRecord.id())
-                            .withThreadInfo(messageThreadInfo);
-
-                    return DataVerticle.fileRepository.create(fileRecord)
+                    return DataVerticle.fileRepository.create(convertFileRecord(message, messageThreadInfo))
                             .compose(_ -> DataVerticle.fileRepository.updateDownloadStatus(
                                     file.id,
                                     file.remote.uniqueId,
