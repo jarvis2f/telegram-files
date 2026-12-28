@@ -17,6 +17,7 @@ import telegram.files.repository.SettingKey;
 import telegram.files.repository.TelegramRecord;
 
 import java.util.List;
+import java.util.concurrent.CompletionException;
 
 @ExtendWith(VertxExtension.class)
 public class DataVerticleTest {
@@ -34,9 +35,24 @@ public class DataVerticleTest {
     }
 
     @Test
-    @DisplayName("Writes after a transaction survive a restart")
-    void writesAfterTransactionSurviveRestart(Vertx vertx) {
+    @DisplayName("Writes after a committed transaction survive a restart")
+    void writesAfterCommitSurviveRestart(Vertx vertx) {
         MessyUtils.await(DataVerticle.pool.withTransaction(connection -> connection.query("SELECT 1").execute()));
+
+        assertWriteSurvivesRestart(vertx);
+    }
+
+    @Test
+    @DisplayName("Writes after a rolled back transaction survive a restart")
+    void writesAfterRollbackSurviveRestart(Vertx vertx) {
+        Future<Void> transaction = DataVerticle.pool.withTransaction(connection -> connection.query("SELECT 1").execute()
+                .compose(rows -> Future.failedFuture("rollback")));
+        Assertions.assertThrows(CompletionException.class, () -> MessyUtils.await(transaction));
+
+        assertWriteSurvivesRestart(vertx);
+    }
+
+    private static void assertWriteSurvivesRestart(Vertx vertx) {
         MessyUtils.await(DataVerticle.settingRepository.createOrUpdate(SettingKey.tags.name(), "saved"));
 
         vertx.deploymentIDs().forEach(deploymentId -> MessyUtils.await(vertx.undeploy(deploymentId)));
