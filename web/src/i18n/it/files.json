@@ -17,6 +17,7 @@
   "Clear Selection": "Annulla selezione",
   "{action} action completed": "Azione {action} completata",
   "Successfully processed {count} files.": "Elaborati correttamente {count} file.",
+  "{count} files processed, {failed} failed: {error}": "{count} file elaborati, {failed} non riusciti: {error}",
   "No valid files to process.": "Nessun file valido da elaborare.",
   "Confirm {action} Action": "Conferma l'azione {action}",
   "Are you sure you want to {action} the selected files?": "Vuoi davvero {action} i file selezionati?",
