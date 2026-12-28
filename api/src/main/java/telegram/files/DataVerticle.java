@@ -82,6 +82,7 @@ public class DataVerticle extends AbstractVerticle {
                     Version version = tuple.v2 == null ? new Version("0.0.0") : tuple.v2;
                     return migrateSequentially(version, new Version(BuildInfo.VERSION));
                 })
+                .compose(_ -> createIndexesSequentially())
                 .compose(_ ->
                         settingRepository.createOrUpdate(SettingKey.version.name(), BuildInfo.VERSION))
                 .onSuccess(_ -> {
@@ -310,6 +311,14 @@ public class DataVerticle extends AbstractVerticle {
         Future<Void> future = Future.succeededFuture();
         for (Definition definition : definitions) {
             future = future.compose(_ -> definition.migrate(pool, version, targetVersion));
+        }
+        return future;
+    }
+
+    private Future<Void> createIndexesSequentially() {
+        Future<Void> future = Future.succeededFuture();
+        for (Definition definition : definitions) {
+            future = future.compose(_ -> definition.createIndexes(pool));
         }
         return future;
     }

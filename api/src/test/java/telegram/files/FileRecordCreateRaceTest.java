@@ -4,6 +4,8 @@ import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.junit5.VertxExtension;
 import io.vertx.junit5.VertxTestContext;
+import org.drinkless.tdlib.TdApi;
+import org.jooq.lambda.tuple.Tuple;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -11,6 +13,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import telegram.files.repository.FileRecord;
+import telegram.files.repository.TelegramRecord;
 import telegram.files.repository.impl.FileRepositoryImpl;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -72,6 +75,74 @@ public class FileRecordCreateRaceTest {
                     Assertions.assertFalse(created);
                     testContext.completeNow();
                 })));
+    }
+
+    @Test
+    @DisplayName("Two accounts recording the same file at the same time create one record")
+    void twoAccountsCreateOneRecord(VertxTestContext testContext) {
+        FileRecord secondAccountRecord = new FileRecord(
+                2, FILE_RECORD.uniqueId(), 2, 1, 1, 7, 1, false, 1, 0, "photo", "image/jpeg", "file_name", null, null, "caption", null, null,
+                FileRecord.DownloadStatus.idle.name(), FileRecord.TransferStatus.idle.name(), 0, null, null, 0, 0, 0
+        );
+
+        Future.all(fileRepository.createIfNotExist(FILE_RECORD), fileRepository.createIfNotExist(secondAccountRecord))
+                .compose(created -> DataVerticle.pool.query("SELECT id FROM file_record").execute()
+                        .map(rows -> Tuple.tuple(created, rows.size())))
+                .onComplete(testContext.succeeding(results -> testContext.verify(() -> {
+                    Assertions.assertNotEquals(results.v1.<Boolean>resultAt(0), results.v1.<Boolean>resultAt(1));
+                    Assertions.assertEquals(1, results.v2);
+                    testContext.completeNow();
+                })));
+    }
+
+    @Test
+    @DisplayName("Registering a downloaded file that another account has just recorded updates that record")
+    void downloadedFileRecordedByAnotherAccountIsUpdated(Vertx vertx, VertxTestContext testContext) {
+        DataVerticle.fileRepository = fileRepository;
+
+        fileRepository.create(FILE_RECORD)
+                .compose(_ -> {
+                    doReturn(Future.succeededFuture(null))
+                            .doReturn(Future.succeededFuture(null))
+                            .doCallRealMethod()
+                            .when(fileRepository).getByUniqueId(FILE_RECORD.uniqueId());
+                    return registerDownloadedFile(vertx, 2, 12);
+                })
+                .compose(_ -> DataVerticle.pool.query("SELECT download_status FROM file_record").execute())
+                .onComplete(testContext.succeeding(rows -> testContext.verify(() -> {
+                    Assertions.assertEquals(1, rows.size());
+                    Assertions.assertEquals(FileRecord.DownloadStatus.completed.name(), rows.iterator().next().getString("download_status"));
+                    testContext.completeNow();
+                })));
+    }
+
+    private static Future<FileRecord> registerDownloadedFile(Vertx vertx, long telegramId, int fileId) {
+        TdApi.LocalFile local = new TdApi.LocalFile();
+        local.path = "/tmp/account-%d/file.txt".formatted(telegramId);
+        local.isDownloadingCompleted = true;
+        TdApi.RemoteFile remote = new TdApi.RemoteFile();
+        remote.uniqueId = FILE_RECORD.uniqueId();
+        TdApi.File file = new TdApi.File(fileId, 7, 7, local, remote);
+        TdApi.MessageDocument content = new TdApi.MessageDocument();
+        content.document = new TdApi.Document("file.txt", "text/plain", null, null, file);
+        content.caption = new TdApi.FormattedText("caption", null);
+        TdApi.Message message = new TdApi.Message();
+        message.id = 1;
+        message.chatId = 1;
+        message.content = content;
+
+        ScriptedTelegramGateway gateway = new ScriptedTelegramGateway(request -> switch (request) {
+            case TdApi.GetFile _ -> file;
+            case TdApi.GetMessage _ -> message;
+            case TdApi.GetMessageThread _ -> new TdApi.Error(400, "Message has no thread");
+            default -> new TdApi.Ok();
+        });
+        TelegramVerticle telegram = new TelegramVerticle(
+                new TelegramRecord(telegramId, "test", "/tmp/account-%d".formatted(telegramId), null), () -> gateway);
+        telegram.init(vertx, vertx.getOrCreateContext());
+        telegram.initializeTelegramGateway();
+        telegram.client = gateway;
+        return telegram.startDownload(message.chatId, message.id, fileId);
     }
 
     @Test
