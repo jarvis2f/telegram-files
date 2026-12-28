@@ -59,7 +59,7 @@ export default function ChatSelect({ disabled }: { disabled: boolean }) {
       role="combobox"
       aria-expanded={open}
       disabled={disabled}
-      className="h-10 w-full justify-between gap-3 px-3 md:w-[250px]"
+      className="h-9 w-full justify-between gap-3 px-3 md:w-[250px]"
       onClick={isMobile ? () => setOpen((value) => !value) : undefined}
     >
       {selectedChat ? (

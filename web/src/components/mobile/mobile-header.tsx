@@ -15,7 +15,7 @@ import { useWebsocket } from "@/hooks/use-websocket";
 import { useTelegramAccount } from "@/hooks/use-telegram-account";
 import prettyBytes from "pretty-bytes";
 import Link from "next/link";
-import { PlatformTelegramIcon } from "@/components/platform-telegram-icon";
+import TelegramIcon from "@/components/telegram-icon";
 import { Button } from "@/components/ui/button";
 import {
   Drawer,
@@ -137,7 +137,7 @@ export function MobileHeader() {
       <CardContent className="p-4">
         <div className="flex w-full items-center justify-between">
           <Link href={"/"} aria-label={t("Home")} className="inline-flex">
-            <PlatformTelegramIcon className="size-6" />
+            <TelegramIcon className="size-6" />
           </Link>
 
           {accountDownloadSpeed !== 0 ? (
@@ -236,7 +236,14 @@ function MenuDrawer() {
                 </div>
               </div>
 
-              <LanguageSwitcher className="self-start" />
+              <div className="flex flex-col">
+                <Label className="text-xs font-semibold text-muted-foreground">
+                  {t("Language")}
+                </Label>
+                <div className="py-2">
+                  <LanguageSwitcher variant="select" className="h-10 w-full" />
+                </div>
+              </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">

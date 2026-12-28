@@ -1,7 +1,7 @@
 "use client";
 
 import { AutomationOverview } from "@/components/automation-overview";
-import { PlatformTelegramIcon } from "@/components/platform-telegram-icon";
+import TelegramIcon from "@/components/telegram-icon";
 import ThemeToggleButton from "@/components/theme-toggle-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -25,7 +25,7 @@ export default function AutomationsPage() {
             </Button>
 
             <div className="flex min-w-0 items-center gap-2">
-              <PlatformTelegramIcon className="size-6 shrink-0" />
+              <TelegramIcon className="size-6 shrink-0" />
               <h3 className="truncate text-lg font-semibold">
                 {t("Automation Overview")}
               </h3>

@@ -34,7 +34,6 @@ export type DownloadStatus =
   | "error";
 
 export type TransferStatus = "idle" | "transferring" | "completed" | "error";
-export type ShareAccessScope = "PUBLIC" | "MEMBER_ACCESS" | "OWNER_ONLY";
 
 export type TelegramFile = {
   id: number;
@@ -66,36 +65,6 @@ export type TelegramFile = {
   messageThreadId: number;
   hasReply?: boolean;
   reactionCount: number;
-
-  source?: "TELEGRAM" | "SEED";
-  acquiredVia?: "TELEGRAM" | "SEED";
-  seedResourceId?: string;
-  seedAvailable?: boolean;
-  sharedByMe?: boolean;
-  shareStatus?:
-    | "UNSHARED"
-    | "PUBLISH_PENDING"
-    | "PUBLISHED"
-    | "FAILED"
-    | string;
-  sharedSourceId?: string;
-  sharedResourceId?: string;
-  shareTitle?: string;
-  shareDescription?: string | null;
-  shareTags?: string[];
-  shareCategory?: string | null;
-  shareAccessScope?: ShareAccessScope;
-  sharePublicMessageUrl?: string | null;
-  shareErrorCode?: string;
-  torrentStatus?: string;
-  infoHashV1?: string;
-  torrentDownloadSpeed?: number;
-  torrentUploadSpeed?: number;
-  torrentUploadedBytes?: number;
-  torrentDownloadedBytes?: number;
-  torrentRatio?: number;
-  torrentConnectedPeers?: number;
-  torrentSeedingSeconds?: number;
 
   prev?: TelegramFile;
   next?: TelegramFile;
@@ -154,7 +123,6 @@ export type FileFilter = {
   downloadStatus?: DownloadStatus;
   transferStatus?: TransferStatus;
   offline: boolean;
-  seedOnly: boolean;
   tags: string[];
   dateType?: "sent" | "downloaded";
   dateRange?: [string, string];
@@ -181,7 +149,6 @@ export const SettingKeys = [
   "tdlibIdleTimeoutMinutes",
   "speedUnits",
   "tags",
-  "shareEnabled",
 ] as const;
 
 export type SettingKey = (typeof SettingKeys)[number];

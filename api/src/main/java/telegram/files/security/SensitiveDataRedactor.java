@@ -5,8 +5,7 @@ import java.util.regex.Pattern;
 public final class SensitiveDataRedactor {
 
     private static final Pattern KEY_VALUE = Pattern.compile(
-            "(?i)(authorization|cookie|access[_-]?token|refresh[_-]?token|device[_-]?code|"
-                    + "opaque[_-]?source[_-]?token|tracker[_-]?credential|token|password|api[_-]?hash)"
+            "(?i)(authorization|cookie|access[_-]?token|refresh[_-]?token|token|password|api[_-]?hash)"
                     + "(\\s*[:=]\\s*)([^\\s,;}&]+)"
     );
     private static final Pattern PRIVATE_LOCATOR = Pattern.compile(

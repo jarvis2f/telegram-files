@@ -125,9 +125,10 @@ describe("AdminAuthGate", () => {
       fireEvent.change(screen.getByLabelText("Username"), {
         target: { value: "owner" },
       });
-      fireEvent.change(screen.getByRole("combobox", { name: "Language" }), {
-        target: { value: "zh-CN" },
+      fireEvent.keyDown(screen.getByRole("button", { name: "Language" }), {
+        key: "Enter",
       });
+      fireEvent.click(screen.getByRole("menuitem", { name: "简体中文" }));
       expect(
         screen.queryByText("Administrator sign in"),
       ).not.toBeInTheDocument();

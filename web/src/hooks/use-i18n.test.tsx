@@ -49,13 +49,23 @@ afterEach(() => {
   document.documentElement.lang = "en";
 });
 
+function selectLanguage(triggerName: string, optionName: string) {
+  fireEvent.keyDown(screen.getByRole("button", { name: triggerName }), {
+    key: "Enter",
+  });
+  fireEvent.click(screen.getByRole("menuitem", { name: optionName }));
+}
+
 describe("interface language", () => {
   it("persists Italian and formats dates in Italian", () => {
     const view = renderExample();
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "it" } });
+    selectLanguage("Language", "Italiano");
     view.unmount();
     renderExample();
-    expect(screen.getByRole("combobox", { name: "Lingua" })).toHaveValue("it");
+    expect(screen.getByRole("button", { name: "Lingua" })).toHaveAttribute(
+      "title",
+      "Italiano",
+    );
     expect(document.documentElement.lang).toBe("it");
     expect(screen.getByText("19 novembre 2025")).toBeVisible();
     expect(translate("it", "Unknown {name}", { name: "Files" })).toBe(
@@ -88,9 +98,7 @@ describe("interface language", () => {
     expect(screen.getByText("November 19, 2025")).toBeVisible();
     expect(document.documentElement.lang).toBe("en");
 
-    fireEvent.change(screen.getByRole("combobox", { name: "Language" }), {
-      target: { value: "zh-CN" },
-    });
+    selectLanguage("Language", "简体中文");
     expect(screen.getByText("文件")).toBeVisible();
     expect(screen.getByText("2025年11月19日")).toBeVisible();
     expect(document.documentElement.lang).toBe("zh-CN");
@@ -98,12 +106,13 @@ describe("interface language", () => {
 
     unmount();
     renderExample();
-    expect(screen.getByRole("combobox", { name: "语言" })).toHaveValue("zh-CN");
+    expect(screen.getByRole("button", { name: "语言" })).toHaveAttribute(
+      "title",
+      "简体中文",
+    );
     expect(screen.getByText("文件")).toBeVisible();
 
-    fireEvent.change(screen.getByRole("combobox", { name: "语言" }), {
-      target: { value: "en" },
-    });
+    selectLanguage("语言", "English");
     expect(screen.getByText("Files")).toBeVisible();
     expect(document.documentElement.lang).toBe("en");
   });
@@ -115,9 +124,7 @@ describe("interface language", () => {
     vi.spyOn(window.localStorage, "setItem").mockImplementation(() => {
       throw new DOMException("Storage is unavailable");
     });
-    fireEvent.change(screen.getByRole("combobox", { name: "Language" }), {
-      target: { value: "zh-CN" },
-    });
+    selectLanguage("Language", "简体中文");
     expect(screen.getByText("文件")).toBeVisible();
   });
 

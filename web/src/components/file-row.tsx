@@ -14,7 +14,6 @@ import FileImage from "./file-image";
 import FileTags from "@/components/file-tags";
 import { Badge } from "@/components/ui/badge";
 import { TooltipWrapper } from "@/components/ui/tooltip";
-import { FileSharing, FileSource } from "@/components/file-provenance";
 import { useI18n } from "@/hooks/use-i18n";
 import { formatFileDate } from "@/lib/file-date";
 
@@ -104,38 +103,6 @@ export default function FileRow({
     ),
     size: <span className="text-sm">{prettyBytes(file.size, { locale })}</span>,
     date: <FileSentDate unixSeconds={file.date} />,
-    source: <FileSource file={file} />,
-    sharing: <FileSharing file={file} />,
-    seeding:
-      file.torrentStatus || file.sharedByMe ? (
-        <div className="flex flex-col items-center justify-center py-0.5 text-xs leading-tight">
-          <Badge
-            variant={
-              file.torrentStatus === "SEEDING"
-                ? "default"
-                : file.torrentStatus === "PAUSED"
-                  ? "outline"
-                  : "secondary"
-            }
-            className="mb-0.5 h-4 px-1.5 text-[10px] uppercase tracking-wider"
-          >
-            {t(file.torrentStatus ?? (file.sharedByMe ? "PUBLISHED" : "IDLE"))}
-          </Badge>
-          <div className="flex flex-col items-center whitespace-nowrap font-mono text-[10px] text-muted-foreground">
-            <span>
-              ↑ {prettyBytes(file.torrentUploadSpeed ?? 0, { locale })}/s · ↓{" "}
-              {prettyBytes(file.torrentDownloadSpeed ?? 0, { locale })}/s
-            </span>
-            <span>
-              {t("Up: {size} · Ratio: {ratio}", { size: prettyBytes(file.torrentUploadedBytes ?? 0, { locale }), ratio: (file.torrentRatio ?? 0).toFixed(2) })}
-            </span>
-          </div>
-        </div>
-      ) : (
-        <span className="block text-center text-xs text-muted-foreground">
-          —
-        </span>
-      ),
     status: <FileStatus file={file} />,
     tags: (
       <FileTags
@@ -151,7 +118,6 @@ export default function FileRow({
         file={file}
         downloadSpeed={downloadSpeed}
         hovered={hovered}
-        updateField={updateField}
       />
     ),
   };

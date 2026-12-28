@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { AccountList } from "./account-list";
 import { type TelegramAccount } from "@/lib/types";
-import { PlatformTelegramIcon } from "@/components/platform-telegram-icon";
+import TelegramIcon from "@/components/telegram-icon";
 import { AccountDialog } from "@/components/account-dialog";
 import React, { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -27,7 +27,6 @@ import { Card, CardContent } from "./ui/card";
 import { useRouter } from "next/navigation";
 import useIsMobile from "@/hooks/use-is-mobile";
 import { useAdminSession } from "@/hooks/use-admin-session";
-import { PlatformBindingShortcut } from "@/components/platform-binding-shortcut";
 import { DotmTriangle2 } from "@/components/ui/dotm-triangle-2";
 
 interface EmptyStateProps {
@@ -78,7 +77,6 @@ export function EmptyState({
       <div className="mb-2 flex flex-wrap items-center justify-end gap-2">
         <LanguageSwitcher />
         <ThemeToggleButton />
-        <PlatformBindingShortcut />
         <TooltipWrapper content={t("Log out")}>
           <Button
             type="button"
@@ -95,7 +93,7 @@ export function EmptyState({
       <div className="mb-8 flex flex-col items-center text-center">
         {hasAccounts ? (
           <>
-            <PlatformTelegramIcon className="mb-4 size-16 text-foreground" />
+            <TelegramIcon className="mb-4 size-16 text-foreground" />
             {!isMobile && (
               <>
                 <h2 className="mb-2 text-2xl font-semibold">
@@ -111,7 +109,7 @@ export function EmptyState({
           </>
         ) : (
           <>
-            <PlatformTelegramIcon className="mb-4 size-16 text-foreground" />
+            <TelegramIcon className="mb-4 size-16 text-foreground" />
             <h2 className="mb-2 text-2xl font-semibold">
               {t("No Accounts Found")}
             </h2>

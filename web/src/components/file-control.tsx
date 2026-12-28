@@ -4,13 +4,10 @@ import { Button } from "@/components/ui/button";
 import {
   CircleStop,
   Download,
-  Gauge,
   Link2Off,
   LoaderCircle,
   MessageCircle,
-  MoreHorizontal,
   Pause,
-  Pencil,
   Play,
   RotateCcw,
   Trash2,
@@ -32,43 +29,7 @@ import { useTelegramMethod } from "@/hooks/use-telegram-method";
 import { toast } from "@/hooks/use-toast";
 import { useMaybeTelegramChat } from "@/hooks/use-telegram-chat";
 import { useSettings } from "@/hooks/use-settings";
-import { ShareResourceDialog } from "@/components/share-resource-dialog";
-import { EditPublishedResourceDialog } from "@/components/published-resources";
-import { useSharePublicationPolicy } from "@/hooks/use-share-publication-policy";
-import { useShareEnabled } from "@/hooks/use-share-enabled";
-import { canShareFile } from "@/lib/share-publication-policy";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import Image from "next/image";
-import { publishedSourceFromTelegramFile } from "@/lib/published-source";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { useI18n } from "@/hooks/use-i18n";
-
-function TelegramSeedIcon({ className }: { className?: string }) {
-  return (
-    <Image
-      src="/telegram-seed.svg"
-      alt=""
-      aria-hidden="true"
-      width={16}
-      height={16}
-      className={cn("size-4 rounded-full bg-white", className)}
-    />
-  );
-}
 
 interface ActionButtonProps {
   tooltipText: string;
@@ -76,8 +37,7 @@ interface ActionButtonProps {
   onClick: () => void;
   loading: boolean;
   isMobile?: boolean;
-  disabled?: boolean;
-  tone?: "default" | "primary" | "accent" | "danger";
+  tone?: "default" | "primary" | "danger";
 }
 
 const ActionButton = ({
@@ -86,7 +46,6 @@ const ActionButton = ({
   onClick,
   loading,
   isMobile,
-  disabled,
   tone = "default",
 }: ActionButtonProps) => (
   <Tooltip>
@@ -101,13 +60,11 @@ const ActionButton = ({
             isMobile && "size-8 rounded-lg",
             tone === "primary" &&
               "text-blue-600 hover:bg-blue-500/10 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300",
-            tone === "accent" &&
-              "hover:bg-cyan-500/10 hover:text-cyan-700 dark:hover:text-cyan-300",
             tone === "danger" &&
               "hover:bg-destructive/10 hover:text-destructive",
           )}
           onClick={onClick}
-          disabled={disabled || loading}
+          disabled={loading}
         >
           {loading ? <LoaderCircle className="animate-spin" /> : icon}
         </Button>
@@ -124,28 +81,18 @@ export default function FileControl({
   downloadSpeed,
   hovered,
   isMobile,
-  updateField,
 }: {
   file: TelegramFile;
   downloadSpeed?: number;
   hovered?: boolean;
   isMobile?: boolean;
-  updateField?: (
-    uniqueId: string,
-    patch: Partial<TelegramFile>,
-  ) => Promise<void>;
 }) {
   const { t, locale } = useI18n();
   const router = useRouter();
   const { executeMethod, isMethodExecuting } = useTelegramMethod();
   const { settings } = useSettings();
   const { chat } = useMaybeTelegramChat() ?? {};
-  const [shareOpen, setShareOpen] = useState(false);
-  const [editMetadataOpen, setEditMetadataOpen] = useState(false);
-  const [uploadLimitOpen, setUploadLimitOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-  const publishedSource = publishedSourceFromTelegramFile(file);
-  const sharePolicy = useSharePublicationPolicy();
   const showDownloadInfo =
     !hovered &&
     !file.originalDeleted &&
@@ -161,13 +108,7 @@ export default function FileControl({
     cancelling,
     remove,
     removing,
-    toggleSeedPause,
-    togglingSeedPause,
-    cancelSeeding,
-    cancellingSeeding,
-    setSeedUploadLimit,
-    settingSeedLimit,
-  } = useFileControl(file, updateField);
+  } = useFileControl(file);
 
   const removeBtnProps: ActionButtonProps = {
     onClick: () => setDeleteConfirmOpen(true),
@@ -275,33 +216,8 @@ export default function FileControl({
     completed: [removeBtnProps],
   };
 
-  const shareEnabled = useShareEnabled();
   const showReplyAction = chat?.type === "channel" && file.hasReply;
-  const showShareAction =
-    shareEnabled &&
-    file.downloadStatus === "completed" &&
-    file.source !== "SEED" &&
-    canShareFile(file, sharePolicy) &&
-    !file.sharedByMe &&
-    file.shareStatus !== "PUBLISHED";
-  const hasSeedingMenu =
-    shareEnabled &&
-    Boolean(file.sharedByMe || file.torrentStatus || file.seedResourceId);
-  const canSetSeedUploadLimit =
-    file.downloadStatus === "completed" &&
-    Boolean(
-      file.seedResourceId ??
-        file.sharedResourceId ??
-        (file.uniqueId.startsWith("seed:") ? file.uniqueId.slice(5) : null),
-    );
-
-  const isActivelySeeding =
-    file.downloadStatus === "completed" &&
-    !!file.torrentStatus &&
-    file.torrentStatus !== "STOPPED";
-  const statusActions: ActionButtonProps[] = isActivelySeeding
-    ? []
-    : statusMapping[file.downloadStatus];
+  const statusActions: ActionButtonProps[] = statusMapping[file.downloadStatus];
   const controlRailClass = cn(
     "flex w-fit items-center gap-0.5",
     isMobile && "gap-1",
@@ -390,180 +306,8 @@ export default function FileControl({
           event.stopPropagation();
         }}
       >
-        {!isMobile && showReplyAction && (
+        {showReplyAction && (
           <ActionButton isMobile={isMobile} {...replyBtnProps} />
-        )}
-        {!isMobile && showShareAction && (
-          <ActionButton
-            isMobile={isMobile}
-            tooltipText={
-              file.shareStatus === "PUBLISH_PENDING"
-                ? t("Sharing in progress")
-                : t("Share to telegram-seed")
-            }
-            icon={<TelegramSeedIcon className={iconSize} />}
-            loading={false}
-            disabled={file.shareStatus === "PUBLISH_PENDING"}
-            tone="accent"
-            onClick={() => setShareOpen(true)}
-          />
-        )}
-        {hasSeedingMenu && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={t("Seeding options")}
-                className={cn(
-                  "size-7 rounded-md text-muted-foreground shadow-none transition-colors duration-150 hover:bg-emerald-500/10 hover:text-emerald-700 focus-visible:ring-2 dark:hover:text-emerald-300",
-                  isMobile && "size-8 rounded-lg",
-                )}
-              >
-                <MoreHorizontal className={iconSize} />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="min-w-48">
-              {file.torrentStatus === "STOPPED" || !file.torrentStatus ? (
-                <DropdownMenuItem
-                  className="gap-2"
-                  disabled={
-                    togglingSeedPause || file.downloadStatus !== "completed"
-                  }
-                  onSelect={(e) => {
-                    e.preventDefault();
-                    void toggleSeedPause();
-                  }}
-                >
-                  {togglingSeedPause ? (
-                    <LoaderCircle className="size-4 animate-spin" />
-                  ) : (
-                    <Play className="size-4" />
-                  )}
-                  {t("Start seeding")}
-                </DropdownMenuItem>
-              ) : file.torrentStatus === "PAUSED" ? (
-                <DropdownMenuItem
-                  className="gap-2"
-                  disabled={
-                    togglingSeedPause || file.downloadStatus !== "completed"
-                  }
-                  onSelect={(e) => {
-                    e.preventDefault();
-                    void toggleSeedPause();
-                  }}
-                >
-                  {togglingSeedPause ? (
-                    <LoaderCircle className="size-4 animate-spin" />
-                  ) : (
-                    <Play className="size-4" />
-                  )}
-                  {t("Resume seeding")}
-                </DropdownMenuItem>
-              ) : (
-                <DropdownMenuItem
-                  className="gap-2"
-                  disabled={togglingSeedPause}
-                  onSelect={(e) => {
-                    e.preventDefault();
-                    void toggleSeedPause();
-                  }}
-                >
-                  {togglingSeedPause ? (
-                    <LoaderCircle className="size-4 animate-spin" />
-                  ) : (
-                    <Pause className="size-4" />
-                  )}
-                  {t("Pause seeding")}
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuItem
-                className="gap-2"
-                disabled={!publishedSource}
-                onSelect={(e) => {
-                  e.preventDefault();
-                  setEditMetadataOpen(true);
-                }}
-              >
-                <Pencil className="size-4" />
-                {t("Edit index-metadata")}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                className="gap-2"
-                disabled={!canSetSeedUploadLimit}
-                onSelect={(e) => {
-                  e.preventDefault();
-                  setUploadLimitOpen(true);
-                }}
-              >
-                <Gauge className="size-4" />
-                {t("Set upload limit")}
-              </DropdownMenuItem>
-              {file.torrentStatus !== "STOPPED" && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    className="gap-2 text-destructive focus:text-destructive"
-                    disabled={cancellingSeeding}
-                    onSelect={(e) => {
-                      e.preventDefault();
-                      void cancelSeeding();
-                    }}
-                  >
-                    {cancellingSeeding ? (
-                      <LoaderCircle className="size-4 animate-spin" />
-                    ) : (
-                      <CircleStop className="size-4" />
-                    )}
-                    {t("Cancel seeding")}
-                  </DropdownMenuItem>
-                </>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-        {isMobile && (showReplyAction || showShareAction) && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={t("More file actions")}
-                className="size-8 rounded-[10px] text-muted-foreground shadow-none"
-              >
-                <MoreHorizontal className={iconSize} />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="min-w-44">
-              {showReplyAction && (
-                <DropdownMenuItem
-                  className="gap-2"
-                  disabled={isMethodExecuting}
-                  onClick={replyBtnProps.onClick}
-                >
-                  {isMethodExecuting ? (
-                    <LoaderCircle className="animate-spin" />
-                  ) : (
-                    <MessageCircle />
-                  )}
-                  {t("View comments")}
-                </DropdownMenuItem>
-              )}
-              {showReplyAction && showShareAction && <DropdownMenuSeparator />}
-              {showShareAction && (
-                <DropdownMenuItem
-                  className="gap-2 text-cyan-700 focus:text-cyan-700 dark:text-cyan-300 dark:focus:text-cyan-300"
-                  disabled={file.shareStatus === "PUBLISH_PENDING"}
-                  onClick={() => setShareOpen(true)}
-                >
-                  <TelegramSeedIcon />
-                  {file.shareStatus === "PUBLISH_PENDING"
-                    ? t("Sharing in progress")
-                    : t("Share to telegram-seed")}
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
         )}
         {statusActions.map((btnProps) => {
           const isDeleteBtn = btnProps === removeBtnProps;
@@ -625,36 +369,7 @@ export default function FileControl({
   );
 
   if (isMobile) {
-    return (
-      <TooltipProvider>
-        {actionButtons}
-        <ShareResourceDialog
-          file={file}
-          open={shareOpen}
-          onOpenChange={setShareOpen}
-        />
-        <EditPublishedResourceDialog
-          source={editMetadataOpen ? publishedSource : null}
-          onOpenChange={(open) => {
-            if (!open) setEditMetadataOpen(false);
-          }}
-          onSaved={async () => {
-            setEditMetadataOpen(false);
-            router.refresh();
-          }}
-        />
-        <SeedUploadLimitDialog
-          open={uploadLimitOpen}
-          onOpenChange={setUploadLimitOpen}
-          submitting={settingSeedLimit}
-          onSubmit={async (uploadLimitBytesPerSecond) => {
-            if (await setSeedUploadLimit(uploadLimitBytesPerSecond)) {
-              setUploadLimitOpen(false);
-            }
-          }}
-        />
-      </TooltipProvider>
-    );
+    return <TooltipProvider>{actionButtons}</TooltipProvider>;
   }
 
   return (
@@ -690,104 +405,7 @@ export default function FileControl({
           )}
         </AnimatePresence>
       </div>
-      <ShareResourceDialog
-        file={file}
-        open={shareOpen}
-        onOpenChange={setShareOpen}
-      />
-      <EditPublishedResourceDialog
-        source={editMetadataOpen ? publishedSource : null}
-        onOpenChange={(open) => {
-          if (!open) setEditMetadataOpen(false);
-        }}
-        onSaved={async () => {
-          setEditMetadataOpen(false);
-          router.refresh();
-        }}
-      />
-      <SeedUploadLimitDialog
-        open={uploadLimitOpen}
-        onOpenChange={setUploadLimitOpen}
-        submitting={settingSeedLimit}
-        onSubmit={async (uploadLimitBytesPerSecond) => {
-          if (await setSeedUploadLimit(uploadLimitBytesPerSecond)) {
-            setUploadLimitOpen(false);
-          }
-        }}
-      />
     </TooltipProvider>
-  );
-}
-
-function SeedUploadLimitDialog({
-  open,
-  onOpenChange,
-  submitting,
-  onSubmit,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  submitting: boolean;
-  onSubmit: (uploadLimitBytesPerSecond: number) => Promise<void>;
-}) {
-  const { t } = useI18n();
-  const [limitKib, setLimitKib] = useState("0");
-  const numericLimit = Number(limitKib);
-  const isValid =
-    limitKib.trim().length > 0 &&
-    Number.isFinite(numericLimit) &&
-    numericLimit >= 0;
-
-  async function submit() {
-    if (!isValid) return;
-    await onSubmit(Math.round(numericLimit * 1024));
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-sm">
-        <DialogHeader>
-          <DialogTitle>{t("Set upload limit")}</DialogTitle>
-          <DialogDescription>
-            {t("Enter KiB/s for this seed resource. Use 0 for unlimited upload.")}
-          </DialogDescription>
-        </DialogHeader>
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submit();
-          }}
-        >
-          <label className="flex flex-col gap-2">
-            <span className="text-sm font-medium">{t("Upload limit KiB/s")}</span>
-            <Input
-              type="number"
-              min={0}
-              step={1}
-              inputMode="numeric"
-              value={limitKib}
-              onChange={(event) => setLimitKib(event.target.value)}
-            />
-          </label>
-          <DialogFooter className="gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-            >
-              {t("Cancel")}
-            </Button>
-            <Button type="submit" disabled={!isValid || submitting}>
-              {submitting && (
-                <LoaderCircle data-icon="inline-start" className="animate-spin" />
-              )}
-              {t("Save limit")}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
   );
 }
 
@@ -803,22 +421,11 @@ export function MobileFileControl({ file }: { file: TelegramFile }) {
     cancelling,
     remove,
     removing,
-    toggleSeedPause,
-    togglingSeedPause,
-    cancelSeeding,
-    cancellingSeeding,
   } = useFileControl(file);
   const canStart =
     file.downloadStatus === "idle" || file.downloadStatus === "error";
   const isActive =
     file.downloadStatus === "downloading" || file.downloadStatus === "paused";
-  const isSeedComplete =
-    file.downloadStatus === "completed" &&
-    !!file.torrentStatus &&
-    file.torrentStatus !== "STOPPED";
-  const hasSeeding =
-    file.downloadStatus === "completed" &&
-    (file.sharedByMe || file.torrentStatus || file.seedResourceId);
   const buttonClassName = "h-10 flex-1 rounded-xl font-medium";
 
   return (
@@ -875,47 +482,7 @@ export function MobileFileControl({ file }: { file: TelegramFile }) {
           </Button>
         </>
       )}
-      {hasSeeding && (
-        <Button
-          className={buttonClassName}
-          onClick={() => toggleSeedPause()}
-          disabled={togglingSeedPause}
-        >
-          {togglingSeedPause ? (
-            <LoaderCircle className="animate-spin" />
-          ) : file.torrentStatus === "SEEDING" ? (
-            <Pause />
-          ) : (
-            <Play />
-          )}
-          <span>
-            {file.torrentStatus === "SEEDING"
-              ? t("Pause seed")
-              : file.torrentStatus === "STOPPED" || !file.torrentStatus
-                ? t("Start seeding")
-                : t("Resume seed")}
-          </span>
-        </Button>
-      )}
-      {isSeedComplete && (
-        <Button
-          variant="outline"
-          className={cn(
-            buttonClassName,
-            "text-destructive hover:border-destructive/30 hover:bg-destructive/10 hover:text-destructive",
-          )}
-          onClick={() => cancelSeeding()}
-          disabled={cancellingSeeding}
-        >
-          {cancellingSeeding ? (
-            <LoaderCircle className="animate-spin" />
-          ) : (
-            <CircleStop />
-          )}
-          <span>{t("Stop seeding")}</span>
-        </Button>
-      )}
-      {file.downloadStatus === "completed" && !isSeedComplete && (
+      {file.downloadStatus === "completed" && (
         confirmingDelete ? (
           <div
             className="flex flex-1 items-center gap-2 animate-in fade-in zoom-in-95 duration-150"

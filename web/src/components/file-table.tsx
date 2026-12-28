@@ -33,7 +33,6 @@ import {
   applyColumnPreferences,
   type ColumnPreference,
 } from "@/lib/column-preferences";
-import { useShareEnabled } from "@/hooks/use-share-enabled";
 import { TooltipWrapper } from "@/components/ui/tooltip";
 import { DotmTriangle2 } from "@/components/ui/dotm-triangle-2";
 import { nextSelection } from "@/lib/range-selection";
@@ -59,27 +58,6 @@ const COLUMNS: Column[] = [
     isVisible: false,
     className: "w-28 text-center",
     tooltip: "When the message with the file was sent",
-  },
-  {
-    id: "source",
-    label: "Source",
-    isVisible: true,
-    className: "w-20 text-center",
-    tooltip: "The file's original source and how it was downloaded",
-  },
-  {
-    id: "sharing",
-    label: "Sharing",
-    isVisible: true,
-    className: "w-20 text-center",
-    tooltip: "The file's resource sharing and publication status",
-  },
-  {
-    id: "seeding",
-    label: "Seeding",
-    isVisible: true,
-    className: "w-40 text-center",
-    tooltip: "qBittorrent seeding status, traffic speeds, share ratio and uploaded total",
   },
   {
     id: "status",
@@ -125,16 +103,13 @@ export function FileTable({
   // Row last clicked, the start of a Shift+click range.
   const lastSelectedFileId = useRef<number | null>(null);
   const tableParentRef = useRef<HTMLDivElement>(null);
-  const shareEnabled = useShareEnabled();
   const defaultColumns = useMemo(() => {
-    return COLUMNS.map((column) => {
-      const col = { ...column, label: t(column.label), tooltip: column.tooltip ? t(column.tooltip) : undefined };
-      if (col.id === "source" || col.id === "sharing" || col.id === "seeding") {
-        return { ...col, isVisible: shareEnabled };
-      }
-      return col;
-    });
-  }, [shareEnabled, t]);
+    return COLUMNS.map((column) => ({
+      ...column,
+      label: t(column.label),
+      tooltip: column.tooltip ? t(column.tooltip) : undefined,
+    }));
+  }, [t]);
 
   const [columnPreferences, setColumnPreferences] = useLocalStorage<
     ColumnPreference[]

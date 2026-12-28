@@ -1,17 +1,15 @@
 import { Button } from "@/components/ui/button";
 import {
-  CircleStop,
   Download,
   FileX,
   LoaderCircle,
   Pause,
-  RadioTower,
   SquareX,
   StepForward,
 } from "lucide-react";
 import React, { useState } from "react";
 import useSWRMutation from "swr/mutation";
-import { POST, request } from "@/lib/api";
+import { POST } from "@/lib/api";
 import { type TelegramFile } from "@/lib/types";
 import { TooltipWrapper } from "@/components/ui/tooltip";
 import {
@@ -24,28 +22,7 @@ import {
 } from "./ui/dialog";
 import { toast } from "@/hooks/use-toast";
 import { BatchFileTags } from "@/components/file-tags";
-import Image from "next/image";
-import { useShareEnabled } from "@/hooks/use-share-enabled";
 import { useI18n } from "@/hooks/use-i18n";
-import { DEFAULT_PUBLISHED_TITLE } from "@/lib/published-source";
-
-function getSeedResourceId(file: TelegramFile): string | null {
-  return (
-    file.seedResourceId ??
-    (file.uniqueId.startsWith("seed:") ? file.uniqueId.slice(5) : null)
-  );
-}
-
-function seedFileMapper(
-  file: TelegramFile,
-): Record<string, unknown> | null {
-  const resourceId = getSeedResourceId(file);
-  if (!resourceId) return null;
-  return {
-    telegramId: 0,
-    uniqueId: `seed:${resourceId}`,
-  };
-}
 
 interface FileBatchControlProps {
   selectedFiles: Set<number>;
@@ -83,40 +60,10 @@ export default function FileBatchControl({
       file.downloadStatus === "downloading" ||
       file.downloadStatus === "paused",
   ).length;
-  const shareEnabled = useShareEnabled();
-  const seedResumableCounts = shareEnabled
-    ? selectedFileObjects.filter(
-        (file) =>
-          file.downloadStatus === "completed" &&
-          (file.torrentStatus === "STOPPED" || file.torrentStatus === "PAUSED"),
-      ).length
-    : 0;
-  const seedStoppableCounts = shareEnabled
-    ? selectedFileObjects.filter(
-        (file) =>
-          file.downloadStatus === "completed" &&
-          !!file.torrentStatus &&
-          file.torrentStatus !== "STOPPED",
-      ).length
-    : 0;
   const deletableCounts = selectedFileObjects.filter(
-    (file) =>
-      file.downloadStatus === "completed" &&
-      (!file.torrentStatus || file.torrentStatus === "STOPPED"),
+    (file) => file.downloadStatus === "completed",
   ).length;
-  const sharableFiles = shareEnabled
-    ? selectedFileObjects.filter(
-        (file) =>
-          file.downloadStatus === "completed" &&
-          file.source !== "SEED" &&
-          !file.sharedByMe &&
-          file.shareStatus !== "PUBLISHED" &&
-          file.shareStatus !== "PUBLISH_PENDING",
-      )
-    : [];
-  const loadedFiles = selectedFileObjects.filter(
-    (file) => file.loaded && file.source !== "SEED",
-  );
+  const loadedFiles = selectedFileObjects.filter((file) => file.loaded);
 
   const controlButtons = [
     {
@@ -163,42 +110,12 @@ export default function FileBatchControl({
       showConfirm: true,
     },
     {
-      url: "/files/toggle-pause-download-multiple",
-      label: "Resume Seed",
-      tooltip: t("Start/Resume seeding for {count} files", { count: seedResumableCounts }),
-      className: "bg-emerald-500 hover:bg-emerald-600 text-white",
-      icon: <RadioTower className="mr-2 h-4 w-4" />,
-      filter: (file: TelegramFile) =>
-        file.downloadStatus === "completed" &&
-        (file.torrentStatus === "STOPPED" || file.torrentStatus === "PAUSED"),
-      validCount: seedResumableCounts,
-      showConfirm: false,
-      extra: { isPaused: false },
-      fileMapper: seedFileMapper,
-    },
-    {
-      url: "/files/cancel-download-multiple",
-      label: "Stop Seed",
-      tooltip: t("Stop seeding for {count} files", { count: seedStoppableCounts }),
-      className: "bg-red-500 hover:bg-red-600 text-white",
-      icon: <CircleStop className="mr-2 h-4 w-4" />,
-      filter: (file: TelegramFile) =>
-        file.downloadStatus === "completed" &&
-        !!file.torrentStatus &&
-        file.torrentStatus !== "STOPPED",
-      validCount: seedStoppableCounts,
-      showConfirm: true,
-      fileMapper: seedFileMapper,
-    },
-    {
       url: "/files/remove-multiple",
       label: "Delete",
       tooltip: t("Delete {count} completed files", { count: deletableCounts }),
       className: "bg-red-500 hover:bg-red-600 text-white",
       icon: <FileX className="mr-2 h-4 w-4" />,
-      filter: (file: TelegramFile) =>
-        file.downloadStatus === "completed" &&
-        (!file.torrentStatus || file.torrentStatus === "STOPPED"),
+      filter: (file: TelegramFile) => file.downloadStatus === "completed",
       validCount: deletableCounts,
       showConfirm: true,
     },
@@ -242,12 +159,6 @@ export default function FileBatchControl({
                 {...button}
               />
             ))}
-            {sharableFiles.length > 0 && (
-              <BatchShareButton
-                sharableFiles={sharableFiles}
-                setSelectedFiles={setSelectedFiles}
-              />
-            )}
             <Button
               size="sm"
               variant="outline"
@@ -275,7 +186,6 @@ interface ControlButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
   selectedFiles: Set<number>;
   setSelectedFiles: (files: Set<number>) => void;
   files: TelegramFile[];
-  fileMapper?: (file: TelegramFile) => Record<string, unknown> | null;
 }
 
 function ControlButton({
@@ -291,7 +201,6 @@ function ControlButton({
   selectedFiles,
   setSelectedFiles,
   files,
-  fileMapper,
 }: ControlButtonProps) {
   const { t } = useI18n();
   const [confirmDialogOpen, setConfirmDialogOpen] = useState(false);
@@ -337,10 +246,7 @@ function ControlButton({
   );
 
   const handleAction = () => {
-    const mapper = fileMapper ?? defaultFileMapper;
-    const mappedFiles = validFiles
-      .map(mapper)
-      .filter((f): f is Record<string, unknown> => f !== null);
+    const mappedFiles = validFiles.map(defaultFileMapper);
     if (mappedFiles.length === 0) {
       toast({
         variant: "error",
@@ -400,10 +306,6 @@ function ControlButton({
               ) : label === "Cancel" ? (
                 <div className="rounded-full bg-red-100 p-3 dark:bg-red-900/30">
                   <SquareX className="h-6 w-6 text-red-600 dark:text-red-400" />
-                </div>
-              ) : label === "Stop Seed" ? (
-                <div className="rounded-full bg-red-100 p-3 dark:bg-red-900/30">
-                  <CircleStop className="h-6 w-6 text-red-600 dark:text-red-400" />
                 </div>
               ) : label === "Download" ? (
                 <div className="rounded-full bg-blue-100 p-3 dark:bg-blue-900/30">
@@ -488,7 +390,7 @@ function ControlButton({
             <Button
               onClick={handleAction}
               className={`min-w-24 ${
-                label === "Delete" || label === "Cancel" || label === "Stop Seed"
+                label === "Delete" || label === "Cancel"
                   ? "bg-red-500 text-white hover:bg-red-600"
                   : label === "Continue"
                     ? "bg-green-500 text-white hover:bg-green-600"
@@ -498,147 +400,6 @@ function ControlButton({
               }`}
             >
               {t(label)}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
-  );
-}
-
-function BatchShareButton({
-  sharableFiles,
-  setSelectedFiles,
-}: {
-  sharableFiles: TelegramFile[];
-  setSelectedFiles: (files: Set<number>) => void;
-}) {
-  const { t } = useI18n();
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-
-  const handleShare = async () => {
-    setSubmitting(true);
-    let successCount = 0;
-    let failCount = 0;
-
-    for (const file of sharableFiles) {
-      try {
-        await request("/share/resources", {
-          method: "POST",
-          body: JSON.stringify({
-            fileUniqueId: file.uniqueId,
-            title: file.fileName || file.caption || DEFAULT_PUBLISHED_TITLE,
-            description: file.caption || null,
-            tags: file.tags
-              ?.split(",")
-              .map((t) => t.trim())
-              .filter(Boolean) ?? [],
-            category: null,
-            accessScope: "OWNER_ONLY",
-            publicMessageUrl: null,
-            immediateReseed: file.downloadStatus === "completed",
-            indexOnly: file.downloadStatus !== "completed",
-            autoDownloadOnDemand: file.downloadStatus !== "completed",
-          }),
-        });
-        successCount++;
-      } catch {
-        failCount++;
-      }
-    }
-
-    setSubmitting(false);
-    setConfirmOpen(false);
-
-    toast({
-      variant: failCount > 0 ? (successCount > 0 ? "info" : "error") : "success",
-      title: t("Batch share completed"),
-      description:
-        failCount > 0
-          ? t("{count} shared, {failed} failed.", { count: successCount, failed: failCount })
-          : t("Successfully shared {count} files.", { count: successCount }),
-    });
-
-    setSelectedFiles(new Set());
-  };
-
-  return (
-    <>
-      <TooltipWrapper
-        content={t("Share {count} files to telegram-seed", { count: sharableFiles.length })}
-      >
-        <Button size="sm" onClick={() => setConfirmOpen(true)} disabled={submitting}>
-          {submitting ? (
-            <LoaderCircle
-              className="mr-2 h-4 w-4 animate-spin"
-              style={{ strokeWidth: "0.8px" }}
-            />
-          ) : (
-            <>
-              <Image
-                src="/telegram-seed.svg"
-                alt=""
-                aria-hidden="true"
-                width={16}
-                height={16}
-                className="mr-2 h-4 w-4 rounded-full bg-white"
-              />
-              {t("Share ({count})", { count: sharableFiles.length })}
-            </>
-          )}
-        </Button>
-      </TooltipWrapper>
-
-      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <DialogContent className="max-w-xl sm:max-w-md">
-          <DialogHeader className="space-y-2">
-            <DialogTitle className="text-center text-xl font-semibold">
-              {t("Batch Share to telegram-seed")}
-            </DialogTitle>
-            <div className="flex justify-center">
-              <div className="rounded-full bg-cyan-100 p-3 dark:bg-cyan-900/30">
-                <Image
-                  src="/telegram-seed.svg"
-                  alt=""
-                  aria-hidden="true"
-                  width={24}
-                  height={24}
-                  className="h-6 w-6 rounded-full bg-white"
-                />
-              </div>
-            </div>
-          </DialogHeader>
-
-          <div className="pb-6 pt-2">
-            <p className="mb-3 text-center text-sm text-muted-foreground">
-              {t("{count} files will be shared with auto-generated metadata based on current file state.", { count: sharableFiles.length })}
-            </p>
-
-            <div className="mt-4 space-y-1 rounded-lg border bg-muted/50 p-4 text-sm text-muted-foreground">
-              <p>{t("• Title: file name or caption")}</p>
-              <p>{t("• Description: file caption")}</p>
-              <p>{t("• Tags: existing file tags")}</p>
-              <p>{t("• Access: Owner Only")}</p>
-              <p>{t("• Downloaded files will seed immediately")}</p>
-            </div>
-          </div>
-
-          <DialogFooter className="gap-3 sm:justify-center">
-            <DialogClose asChild>
-              <Button variant="outline" className="min-w-24">
-                {t("Cancel")}
-              </Button>
-            </DialogClose>
-            <Button
-              onClick={() => void handleShare()}
-              disabled={submitting}
-              className="min-w-24"
-            >
-              {submitting && (
-                <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
-              )}
-              {t("Share")}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -22,8 +22,6 @@ import org.drinkless.tdlib.TdApi;
 import org.jooq.lambda.tuple.Tuple;
 import org.jooq.lambda.tuple.Tuple2;
 import telegram.files.repository.*;
-import telegram.files.share.HttpSeedCoordinatorClient;
-import telegram.files.share.UnifiedFileDownloadService;
 
 import java.io.File;
 import java.util.*;
@@ -68,8 +66,6 @@ public class TelegramVerticle extends AbstractVerticle {
 
     private long lastFileDownloadEventTime;
 
-    private UnifiedFileDownloadService unifiedFileDownloadService;
-
     private enum ClientLifecycle { STARTING, ACTIVE, STOPPING, SLEEPING, CLOSED }
 
     private final Object lifecycleLock = new Object();
@@ -103,11 +99,6 @@ public class TelegramVerticle extends AbstractVerticle {
         this.rootPath = telegramRecord.rootPath();
         this.proxyName = telegramRecord.proxy();
         this.gatewayFactory = Objects.requireNonNull(gatewayFactory, "gatewayFactory");
-    }
-
-    TelegramVerticle withUnifiedFileDownloadService(UnifiedFileDownloadService service) {
-        this.unifiedFileDownloadService = service;
-        return this;
     }
 
     public String getRootId() {
@@ -342,8 +333,7 @@ public class TelegramVerticle extends AbstractVerticle {
                         preloadThumbnails(t)
                                 .onFailure(err -> log.debug("[%s] Preload thumbnails skipped: %s"
                                         .formatted(getRootId(), err.getMessage())));
-                        return TelegramConverter.convertFiles(this.telegramRecord.id(), t)
-                                .compose(TelegramConverter::enrichSeedAssociations);
+                        return TelegramConverter.convertFiles(this.telegramRecord.id(), t);
                     });
         }
     }
@@ -433,43 +423,6 @@ public class TelegramVerticle extends AbstractVerticle {
     }
 
     public Future<FileRecord> startDownload(Long chatId, Long messageId, Integer fileId) {
-        if (unifiedFileDownloadService == null) {
-            return startTelegramDownload(chatId, messageId, fileId);
-        }
-        return client.execute(new TdApi.GetFile(fileId)).compose(file ->
-                unifiedFileDownloadService.downloadIfAvailable(file.remote.uniqueId, file.size)
-                        .recover(failure -> {
-                            String reason = failure instanceof HttpSeedCoordinatorClient.SeedProtocolException protocol
-                                    ? "platform status=" + protocol.statusCode() + " code=" + protocol.errorCode()
-                                    : failure.getClass().getSimpleName();
-                            log.debug("[{}] Seed download unavailable for {}: {}",
-                                    getRootId(), file.remote.uniqueId, reason);
-                            return Future.succeededFuture(false);
-                        })
-                        .compose(handled -> handled
-                                ? ensureFileRecord(chatId, messageId, file)
-                                : startTelegramDownload(chatId, messageId, fileId))
-        );
-    }
-
-    private Future<FileRecord> ensureFileRecord(Long chatId, Long messageId, TdApi.File file) {
-        return DataVerticle.fileRepository.getByUniqueId(file.remote.uniqueId).compose(existing -> {
-            if (existing != null) return Future.succeededFuture(existing);
-            return Future.all(
-                    client.execute(new TdApi.GetMessage(chatId, messageId)),
-                    client.execute(new TdApi.GetMessageThread(chatId, messageId), true)
-            ).compose(results -> {
-                TdApi.Message message = results.resultAt(0);
-                TdApi.MessageThreadInfo thread = results.resultAt(1);
-                FileRecord record = TdApiHelp.getFileHandler(message)
-                        .orElseThrow(() -> VertxException.noStackTrace("not support message type"))
-                        .convertFileRecord(telegramRecord.id()).withThreadInfo(thread);
-                return DataVerticle.fileRepository.createIfNotExist(record).map(record);
-            });
-        });
-    }
-
-    private Future<FileRecord> startTelegramDownload(Long chatId, Long messageId, Integer fileId) {
         return Future.all(
                         client.execute(new TdApi.GetFile(fileId)),
                         client.execute(new TdApi.GetMessage(chatId, messageId)),
@@ -613,16 +566,6 @@ public class TelegramVerticle extends AbstractVerticle {
     }
 
     public Future<Void> cancelDownload(Integer fileId) {
-        if (unifiedFileDownloadService == null) return cancelTelegramDownload(fileId);
-        return client.execute(new TdApi.GetFile(fileId)).compose(file ->
-                unifiedFileDownloadService.controlIfPresent(file.remote.uniqueId, "CANCEL_V1")
-                        .compose(handled -> handled
-                                ? Future.succeededFuture()
-                                : cancelTelegramDownload(fileId))
-        );
-    }
-
-    private Future<Void> cancelTelegramDownload(Integer fileId) {
         return client.execute(new TdApi.GetFile(fileId))
                 .compose(file -> DataVerticle.fileRepository
                         .updateFileId(file.id, file.remote.uniqueId)
@@ -648,17 +591,6 @@ public class TelegramVerticle extends AbstractVerticle {
     }
 
     public Future<Void> togglePauseDownload(Integer fileId, boolean isPaused) {
-        if (unifiedFileDownloadService == null) return toggleTelegramDownload(fileId, isPaused);
-        String controlType = isPaused ? "PAUSE_V1" : "RESUME_V1";
-        return client.execute(new TdApi.GetFile(fileId)).compose(file ->
-                unifiedFileDownloadService.controlIfPresent(file.remote.uniqueId, controlType)
-                        .compose(handled -> handled
-                                ? Future.succeededFuture()
-                                : toggleTelegramDownload(fileId, isPaused))
-        );
-    }
-
-    private Future<Void> toggleTelegramDownload(Integer fileId, boolean isPaused) {
         return client.execute(new TdApi.GetFile(fileId))
                 .compose(file -> DataVerticle.fileRepository
                         .updateFileId(file.id, file.remote.uniqueId)
