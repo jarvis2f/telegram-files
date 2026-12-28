@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 public class TransferVerticle extends AbstractVerticle {
     private static final Log log = LogFactory.get();
@@ -59,6 +60,7 @@ public class TransferVerticle extends AbstractVerticle {
     @Override
     public void start(Promise<Void> startPromise) {
         transferExecutor = vertx.createSharedWorkerExecutor("transfer", 1, 1, TimeUnit.DAYS);
+        AutomationsHolder.INSTANCE.queue().transfers().forEach(uniqueId -> completedFiles.putIfAbsent(uniqueId, Lookup.FIRST));
         initEventConsumer().onSuccess(_ -> {
             vertx.setPeriodic(0, HISTORY_SCAN_INTERVAL, _ -> addHistoryFiles());
             vertx.setPeriodic(0, TRANSFER_INTERVAL, _ -> queueCompletedFiles());
@@ -78,13 +80,19 @@ public class TransferVerticle extends AbstractVerticle {
     @Override
     public void stop(Promise<Void> stopPromise) {
         isStopped = true;
-        if (!currentTransfer.isComplete()) {
-            log.info("Wait for transfer to complete");
-        }
-        currentTransfer.onComplete(_ -> {
-            log.info("Transfer verticle stopped");
-            stopPromise.complete();
-        });
+        List<String> waitingFiles = Stream.concat(waitingTransferFiles.stream().map(WaitingTransferFile::uniqueId), completedFiles.keySet().stream())
+                .distinct()
+                .toList();
+        AutomationsHolder.INSTANCE.saveWaitingTransfers(waitingFiles)
+                .onComplete(_ -> {
+                    if (!currentTransfer.isComplete()) {
+                        log.info("Wait for transfer to complete");
+                    }
+                    currentTransfer.onComplete(_ -> {
+                        log.info("Transfer verticle stopped");
+                        stopPromise.complete();
+                    });
+                });
     }
 
     private Future<Void> initEventConsumer() {
@@ -244,13 +252,14 @@ public class TransferVerticle extends AbstractVerticle {
         if (isStopped || !currentTransfer.isComplete()) {
             return;
         }
-        WaitingTransferFile waitingTransferFile = waitingTransferFiles.poll();
+        WaitingTransferFile waitingTransferFile = waitingTransferFiles.peek();
         if (waitingTransferFile == null) {
             log.trace("No file to transfer");
             return;
         }
         Transfer transfer = transfers.get("%d:%d".formatted(waitingTransferFile.telegramId(), waitingTransferFile.chatId()));
         if (transfer == null) {
+            waitingTransferFiles.remove(waitingTransferFile);
             return;
         }
         currentTransfer = DataVerticle.fileRepository.getByUniqueId(waitingTransferFile.uniqueId())
@@ -262,7 +271,8 @@ public class TransferVerticle extends AbstractVerticle {
                     }
                     return transfer(fileRecord, transfer)
                             .onFailure(e -> log.error(e, "Transfer error"));
-                });
+                })
+                .onComplete(_ -> waitingTransferFiles.remove(waitingTransferFile));
     }
 
     private Future<Void> transfer(FileRecord fileRecord, Transfer transfer) {

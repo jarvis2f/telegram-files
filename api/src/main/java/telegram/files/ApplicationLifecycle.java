@@ -2,6 +2,7 @@ package telegram.files;
 
 import cn.hutool.log.Log;
 import cn.hutool.log.LogFactory;
+import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 
 import java.time.Duration;
@@ -30,6 +31,8 @@ final class ApplicationLifecycle {
 
     private Vertx vertx;
 
+    private String firstDeploymentToStop;
+
     private boolean shutdownRequested;
 
     private CompletableFuture<Void> closeFuture;
@@ -49,6 +52,12 @@ final class ApplicationLifecycle {
             if (shutdownRequested) {
                 startCloseLocked();
             }
+        }
+    }
+
+    void stopFirst(String deploymentId) {
+        synchronized (shutdownLock) {
+            firstDeploymentToStop = deploymentId;
         }
     }
 
@@ -73,7 +82,13 @@ final class ApplicationLifecycle {
     private CompletableFuture<Void> startCloseLocked() {
         if (closeFuture == null) {
             try {
-                closeFuture = vertx.close().toCompletionStage().toCompletableFuture();
+                Future<Void> stopped = firstDeploymentToStop == null
+                        ? Future.succeededFuture()
+                        : vertx.undeploy(firstDeploymentToStop);
+                closeFuture = stopped.toCompletionStage()
+                        .exceptionally(_ -> null)
+                        .thenCompose(_ -> vertx.close().toCompletionStage())
+                        .toCompletableFuture();
             } catch (Throwable failure) {
                 closeFuture = CompletableFuture.failedFuture(failure);
             }

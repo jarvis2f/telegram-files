@@ -14,6 +14,7 @@ import org.drinkless.tdlib.TdApi;
 import org.jooq.lambda.tuple.Tuple3;
 import telegram.files.repository.FileRecord;
 import telegram.files.repository.SettingAutoRecords;
+import telegram.files.repository.SettingAutomationQueue;
 import telegram.files.repository.SettingKey;
 import telegram.files.repository.SettingTimeLimitedDownload;
 
@@ -22,7 +23,9 @@ import java.util.Arrays;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.stream.IntStream;
@@ -52,19 +55,24 @@ public class AutoDownloadVerticle extends AbstractVerticle {
 
     private final SettingAutoRecords autoRecords;
 
+    private final List<SettingAutomationQueue.WaitingDownload> savedDownloads = new CopyOnWriteArrayList<>();
+
     private int limit = DEFAULT_LIMIT;
 
     private SettingTimeLimitedDownload timeLimited;
 
     public AutoDownloadVerticle() {
         this.autoRecords = AutomationsHolder.INSTANCE.autoRecords();
-        AutomationsHolder.INSTANCE.registerOnRemoveListener(removedItems -> removedItems.forEach(item ->
-                waitingDownloadMessages.getOrDefault(item.telegramId, new LinkedList<>())
-                        .removeIf(m -> m.message.chatId == item.chatId)));
+        AutomationsHolder.INSTANCE.registerOnRemoveListener(removedItems -> removedItems.forEach(item -> {
+            waitingDownloadMessages.getOrDefault(item.telegramId, new LinkedList<>())
+                    .removeIf(m -> m.message.chatId == item.chatId);
+            savedDownloads.removeIf(m -> m.telegramId() == item.telegramId && m.chatId() == item.chatId);
+        }));
     }
 
     @Override
     public void start(Promise<Void> startPromise) {
+        restoreQueue();
         initAutoDownload()
                 .compose(_ -> this.initEventConsumer())
                 .onSuccess(_ -> {
@@ -88,8 +96,9 @@ public class AutoDownloadVerticle extends AbstractVerticle {
                                                     addHistoryMessage(auto);
                                                 } else {
                                                     LinkedList<MessageWrapper> messageWrappers = waitingDownloadMessages.get(auto.telegramId);
-                                                    if (CollUtil.isEmpty(messageWrappers) ||
-                                                        messageWrappers.stream().noneMatch(w -> w.isHistorical)) {
+                                                    if (savedDownloads.stream().noneMatch(m -> m.historical() && m.telegramId() == auto.telegramId)
+                                                        && (CollUtil.isEmpty(messageWrappers) ||
+                                                            messageWrappers.stream().noneMatch(w -> w.isHistorical))) {
                                                         auto.complete(SettingAutoRecords.HISTORY_DOWNLOAD_STATE);
                                                     }
                                                 }
@@ -98,6 +107,7 @@ public class AutoDownloadVerticle extends AbstractVerticle {
                             });
                     vertx.setPeriodic(0, DOWNLOAD_INTERVAL,
                             _ -> {
+                                addSavedDownloads();
                                 if (!isDownloadTime()) {
                                     log.debug("Auto download time limited! Skip download.");
                                     return;
@@ -124,8 +134,50 @@ public class AutoDownloadVerticle extends AbstractVerticle {
     }
 
     @Override
-    public void stop() {
-        log.info("Auto download verticle stopped!");
+    public void stop(Promise<Void> stopPromise) {
+        saveQueue().onComplete(_ -> {
+            log.info("Auto download verticle stopped!");
+            stopPromise.complete();
+        });
+    }
+
+    private Future<Void> saveQueue() {
+        waitingDownloadMessages.forEach((telegramId, messages) -> messages.forEach(wrapper ->
+                savedDownloads.add(new SettingAutomationQueue.WaitingDownload(
+                        telegramId, wrapper.message.chatId, wrapper.message.id, wrapper.isHistorical))));
+        List<SettingAutomationQueue.WaitingThread> threads = waitingScanThreads.values().stream()
+                .flatMap(List::stream)
+                .filter(thread -> !thread.isComplete)
+                .map(thread -> new SettingAutomationQueue.WaitingThread(
+                        thread.telegramId, thread.threadChatId, thread.messageThreadId, thread.nextFileType, thread.nextFromMessageId))
+                .toList();
+        return AutomationsHolder.INSTANCE.saveWaitingDownloads(List.copyOf(savedDownloads), threads);
+    }
+
+    private void restoreQueue() {
+        SettingAutomationQueue queue = AutomationsHolder.INSTANCE.queue();
+        savedDownloads.addAll(queue.downloads());
+        queue.threads().forEach(saved -> {
+            WaitingScanThread thread = new WaitingScanThread(saved.telegramId(), saved.threadChatId(), saved.messageThreadId());
+            thread.nextFileType = saved.nextFileType();
+            thread.nextFromMessageId = saved.nextFromMessageId();
+            waitingScanThreads.computeIfAbsent(saved.telegramId(), _ -> new LinkedList<>()).add(thread);
+        });
+    }
+
+    private void addSavedDownloads() {
+        savedDownloads.removeIf(saved -> {
+            Optional<TelegramVerticle> telegramVerticle = TelegramVerticles.get(saved.telegramId());
+            if (telegramVerticle.isPresent() && !telegramVerticle.get().authorized) {
+                return false;
+            }
+            telegramVerticle.ifPresent(verticle -> verticle.client
+                    .execute(new TdApi.GetMessage(saved.chatId(), saved.messageId()))
+                    .onSuccess(message -> addWaitingDownloadMessages(saved.telegramId(), List.of(message), true, saved.historical()))
+                    .onFailure(e -> log.warn("Restore waiting download failed. ChatId: %d MessageId: %d %s"
+                            .formatted(saved.chatId(), saved.messageId(), e.getMessage()))));
+            return true;
+        });
     }
 
     private Future<Void> initAutoDownload() {

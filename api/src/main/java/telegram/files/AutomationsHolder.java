@@ -7,7 +7,9 @@ import io.vertx.core.Future;
 import io.vertx.core.json.Json;
 import telegram.files.repository.FileRecord;
 import telegram.files.repository.SettingAutoRecords;
+import telegram.files.repository.SettingAutomationQueue;
 import telegram.files.repository.SettingKey;
+import telegram.files.repository.SettingRecord;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -21,6 +23,8 @@ public class AutomationsHolder {
     private final List<Consumer<List<SettingAutoRecords.Automation>>> onRemoveListeners = new ArrayList<>();
 
     private volatile boolean initialized = false;
+
+    private volatile SettingAutomationQueue queue = SettingAutomationQueue.EMPTY;
 
     public static final AutomationsHolder INSTANCE = new AutomationsHolder();
 
@@ -44,6 +48,21 @@ public class AutomationsHolder {
         });
     }
 
+    public SettingAutomationQueue queue() {
+        return queue;
+    }
+
+    public synchronized Future<Void> saveWaitingDownloads(List<SettingAutomationQueue.WaitingDownload> downloads,
+                                                          List<SettingAutomationQueue.WaitingThread> threads) {
+        queue = new SettingAutomationQueue(downloads, threads, queue.transfers());
+        return saveAutoRecords();
+    }
+
+    public synchronized Future<Void> saveWaitingTransfers(List<String> transfers) {
+        queue = new SettingAutomationQueue(queue.downloads(), queue.threads(), transfers);
+        return saveAutoRecords();
+    }
+
     public void registerOnRemoveListener(Consumer<List<SettingAutoRecords.Automation>> onRemove) {
         onRemoveListeners.add(onRemove);
     }
@@ -62,6 +81,11 @@ public class AutomationsHolder {
                             .ifPresentOrElse(_ -> AUTO_RECORDS.add(item),
                                     () -> log.warn("Init auto records fail. Telegram verticle not found: %s".formatted(item.telegramId))));
                     TelegramVerticles.refreshIdlePolicies();
+                })
+                .compose(_ -> DataVerticle.settingRepository.<SettingAutomationQueue>getByKey(SettingKey.automationQueue))
+                .compose(settingAutomationQueue -> {
+                    queue = settingAutomationQueue;
+                    return saveQueue(SettingAutomationQueue.EMPTY);
                 })
                 .onFailure(e -> log.error("Init auto records failed!", e))
                 .mapEmpty();
@@ -105,6 +129,10 @@ public class AutomationsHolder {
         TelegramVerticles.refreshIdlePolicies();
     }
 
+    private static Future<SettingRecord> saveQueue(SettingAutomationQueue queue) {
+        return DataVerticle.settingRepository.createOrUpdate(SettingKey.automationQueue.name(), Json.encode(queue));
+    }
+
     public Future<Void> saveAutoRecords() {
         return DataVerticle.settingRepository.<SettingAutoRecords>getByKey(SettingKey.automation)
                 .compose(settingAutoRecords -> {
@@ -114,6 +142,7 @@ public class AutomationsHolder {
                     AUTO_RECORDS.automations.forEach(settingAutoRecords::add);
                     return DataVerticle.settingRepository.createOrUpdate(SettingKey.automation.name(), Json.encode(settingAutoRecords));
                 })
+                .compose(_ -> saveQueue(queue))
                 .onFailure(e -> log.error("Save auto records failed!", e))
                 .mapEmpty();
     }

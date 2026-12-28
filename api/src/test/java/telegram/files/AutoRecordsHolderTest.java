@@ -6,6 +6,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 import telegram.files.repository.SettingAutoRecords;
+import telegram.files.repository.SettingAutomationQueue;
 import telegram.files.repository.SettingKey;
 import telegram.files.repository.SettingRepository;
 
@@ -60,6 +61,9 @@ public class AutoRecordsHolderTest {
         // Mock dependencies
         when(DataVerticle.settingRepository.<SettingAutoRecords>getByKey(SettingKey.automation))
                 .thenReturn(Future.succeededFuture(settingAutoRecords1));
+        when(DataVerticle.settingRepository.<SettingAutomationQueue>getByKey(SettingKey.automationQueue))
+                .thenReturn(Future.succeededFuture(SettingAutomationQueue.EMPTY));
+        when(DataVerticle.settingRepository.createOrUpdate(any(), any())).thenReturn(Future.succeededFuture());
 
         // Execute
         Future<Void> result = autoRecordsHolder.init();
