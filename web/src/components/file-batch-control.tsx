@@ -47,7 +47,7 @@ export default function FileBatchControl({
 
   // Calculate counts for different file states
   const downloadableCounts = selectedFileObjects.filter(
-    (file) => file.downloadStatus === "idle",
+    (file) => file.downloadStatus === "idle" || file.downloadStatus === "error",
   ).length;
   const pausableCounts = selectedFileObjects.filter(
     (file) => file.downloadStatus === "downloading",
@@ -72,7 +72,8 @@ export default function FileBatchControl({
         count: downloadableCounts,
       }),
       icon: <Download className="mr-2 h-4 w-4" />,
-      filter: (file: TelegramFile) => file.downloadStatus === "idle",
+      filter: (file: TelegramFile) =>
+        file.downloadStatus === "idle" || file.downloadStatus === "error",
       validCount: downloadableCounts,
       showConfirm: downloadableCounts > 5,
     },
