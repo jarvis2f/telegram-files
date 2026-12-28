@@ -89,10 +89,19 @@ public class HttpVerticle extends AbstractVerticle {
             Config.FILE_READS_PER_MINUTE, Duration.ofMinutes(1)
     );
 
-    private final OidcRoutes oidc = new OidcRoutes();
+    private final OidcRoutes oidc;
     private AdminAuthService adminAuthService;
 
     private BootstrapState bootstrapState;
+
+    public HttpVerticle() {
+        this(new OidcRoutes(), null);
+    }
+
+    protected HttpVerticle(OidcRoutes oidc, AdminAuthService adminAuthService) {
+        this.oidc = Objects.requireNonNull(oidc);
+        this.adminAuthService = adminAuthService;
+    }
 
     @Override
     public void start(Promise<Void> startPromise) {

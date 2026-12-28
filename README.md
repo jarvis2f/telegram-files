@@ -173,6 +173,11 @@ Only the temporary transaction cookie uses SameSite=Lax. The normal session and
 CSRF cookies remain Strict. Logout ends the application session only.
 Disabling OIDC does not revoke existing sessions.
 
+Up to four provider operations can run concurrently in a dedicated worker pool.
+When it is full, retry sign-in or use the local password. Starting a new sign-in
+in another tab replaces the browser binding. A stale callback cannot consume
+the newer attempt.
+
 ---
 
 ## ⌨️ Development

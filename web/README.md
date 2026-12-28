@@ -18,9 +18,10 @@ following from `api` with the usual test environment and Node on PATH.
 OIDC_BROWSER_TEST=1 ./gradlew test --rerun --tests '*OidcClientTest'
 ```
 
-This opt-in test uses Chromium against local Vert.x routes and a synthetic
-provider. It checks the cross-site callback, Strict cookie isolation and replay.
-The regular web suite covers local sign-in after a provider failure.
+The API CI job runs this test with a synthetic provider and in-memory SQLite.
+Chromium follows the cross-site callback and checks transaction isolation,
+session and CSRF cookies, authenticated requests, replay rejection and local
+password login during an outage. No real identity provider is needed.
 
 ## 界面语言 / Interface language
 

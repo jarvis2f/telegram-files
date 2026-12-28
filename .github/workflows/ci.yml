@@ -27,6 +27,8 @@ on:
 
 jobs:
   build:
+    env:
+      OIDC_BROWSER_TEST: '1'
     runs-on: 'ubuntu-24.04'
     permissions:
       contents: read
@@ -71,6 +73,17 @@ jobs:
           TELEGRAM_API_HASH=test-only-placeholder
           LOG_LEVEL=FINE
           EOF
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Prepare Chromium for the OIDC integration test
+        working-directory: ./web
+        run: |
+          npm ci --ignore-scripts
+          npx --no-install playwright install --with-deps chromium
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew

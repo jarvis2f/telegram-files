@@ -76,6 +76,8 @@ jacoco {
 }
 
 test {
+    inputs.property('oidcBrowserTest', System.getenv('OIDC_BROWSER_TEST') ?: '0')
+    if (System.getenv('OIDC_BROWSER_TEST') == '1') inputs.file('../web/scripts/oidc-browser.mjs')
     def envFile = file('../.env.test')
     if (envFile.exists()) {
         doFirst {

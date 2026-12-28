@@ -39,6 +39,7 @@ final class OidcClient {
     private final Clock clock;
     private final Transport transport;
     private final Map<String, Attempt> pending = new HashMap<>();
+    private int discovering;
 
     interface Transport { String send(HttpRequest request) throws Exception; }
     record Start(URI location, String binding) {
@@ -81,6 +82,22 @@ final class OidcClient {
     }
 
     Start start() throws Exception {
+        synchronized (pending) {
+            long now = clock.millis();
+            pending.values().removeIf(attempt -> attempt.expires() <= now);
+            if (pending.size() + discovering >= 256) throw new IllegalStateException("Too many pending logins");
+            discovering++;
+        }
+        try {
+            return discover();
+        } finally {
+            synchronized (pending) {
+                discovering--;
+            }
+        }
+    }
+
+    private Start discover() throws Exception {
         String issuer = settings.issuer().toString();
         URI discovery = URI.create(issuer.replaceFirst("/$", "") + "/.well-known/openid-configuration");
         JsonObject metadata = new JsonObject(transport.send(request(discovery).GET().build()));
@@ -96,11 +113,8 @@ final class OidcClient {
                 settings.client(), settings.callback()).endpointURI(authorization).state(state).nonce(nonce)
                 .codeChallenge(verifier, CodeChallengeMethod.S256).build().toURI();
         synchronized (pending) {
-            long now = clock.millis();
-            pending.values().removeIf(attempt -> attempt.expires() <= now);
-            if (pending.size() >= 256) throw new IllegalStateException("Too many pending logins");
             pending.put(state.getValue(), new Attempt(SecurityTokenCodec.digest(binding), nonce, verifier,
-                    token, keys, now + TTL_SECONDS * 1000L));
+                    token, keys, clock.millis() + TTL_SECONDS * 1000L));
         }
         return new Start(location, binding);
     }

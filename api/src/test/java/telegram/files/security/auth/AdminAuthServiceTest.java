@@ -312,7 +312,7 @@ class AdminAuthServiceTest {
                 })));
     }
 
-    private static Future<Void> createSchema(Pool pool) {
+    static Future<Void> createSchema(Pool pool) {
         List<String> schemes = List.of(
                 new AdminAccountRecord.AdminAccountRecordDefinition().getScheme(),
                 new AdminSessionRecord.AdminSessionRecordDefinition().getScheme(),

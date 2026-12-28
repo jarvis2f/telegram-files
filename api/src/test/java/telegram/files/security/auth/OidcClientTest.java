@@ -12,11 +12,15 @@ import com.nimbusds.oauth2.sdk.pkce.CodeChallengeMethod;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.json.JsonObject;
+import io.vertx.jdbcclient.JDBCConnectOptions;
+import io.vertx.jdbcclient.JDBCPool;
 import io.vertx.ext.web.Router;
+import io.vertx.sqlclient.PoolOptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
+import telegram.files.HttpVerticle;
 
 import java.net.URI;
 import java.net.URLDecoder;
@@ -30,6 +34,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Date;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -125,10 +131,15 @@ class OidcClientTest {
 
     @Test void pendingLoginsAreBoundedAndExpiredEntriesAreReclaimed() throws Exception {
         Clock clock = mock(Clock.class);
-        var timed = new OidcClient(OidcSettings.from(ENV, true), clock, this::send);
+        var requests = new java.util.concurrent.atomic.AtomicInteger();
+        var timed = new OidcClient(OidcSettings.from(ENV, true), clock, request -> {
+            requests.incrementAndGet();
+            return send(request);
+        });
         var first = timed.start();
         for (int i = 1; i < 256; i++) timed.start();
         assertThrows(IllegalStateException.class, timed::start);
+        assertEquals(256, requests.get());
         when(clock.millis()).thenReturn(OidcClient.TTL_SECONDS * 1000L);
         var next = timed.start();
         assertNull(timed.consume(param(first.location(), "state"), first.binding()));
@@ -149,7 +160,7 @@ class OidcClientTest {
 
     @Test void expiresStateAndHandlesProviderOutages() throws Exception {
         Clock clock = org.mockito.Mockito.mock(Clock.class);
-        org.mockito.Mockito.when(clock.millis()).thenReturn(0L, 300_000L);
+        org.mockito.Mockito.when(clock.millis()).thenReturn(0L, 0L, 300_000L);
         var timed = new OidcClient(OidcSettings.from(ENV, true), clock, this::send);
         var start = timed.start();
         assertFalse(timed.verify(timed.consume(param(start.location(), "state"), start.binding()), "code", null));
@@ -247,8 +258,12 @@ class OidcClientTest {
                 var request = HttpRequest.newBuilder(URI.create(base + "callback?state=" + state + query))
                         .header("Cookie", "__Host-tf_oidc=" + start.binding()).build();
                 var response = assertError(browser, request);
-                assertTrue(response.headers().firstValue("Set-Cookie").orElseThrow()
-                        .toLowerCase(java.util.Locale.ROOT).contains("max-age=0"));
+                if (query.startsWith("&state=") || query.startsWith("&iss=")) {
+                    assertTrue(response.headers().allValues("Set-Cookie").isEmpty());
+                } else {
+                    assertTrue(response.headers().firstValue("Set-Cookie").orElseThrow()
+                            .toLowerCase(java.util.Locale.ROOT).contains("max-age=0"));
+                }
             }
             metadata.remove("token_endpoint");
             assertError(browser, HttpRequest.newBuilder(URI.create(base + "start")).build());
@@ -283,18 +298,29 @@ class OidcClientTest {
             var server = vertx.createHttpServer().requestHandler(router).listen(0, "127.0.0.1")
                     .toCompletionStage().toCompletableFuture().get();
             String base = "http://127.0.0.1:" + server.actualPort() + "/auth/oidc/";
-            var response = browser.send(HttpRequest.newBuilder(URI.create(base + "start")).build(), HttpResponse.BodyHandlers.discarding());
+            var startRequest = HttpRequest.newBuilder(URI.create(base + "start")).build();
+            var older = browser.send(startRequest, HttpResponse.BodyHandlers.discarding());
+            URI olderLocation = URI.create(older.headers().firstValue("Location").orElseThrow());
+            var response = browser.send(startRequest, HttpResponse.BodyHandlers.discarding());
             URI location = URI.create(response.headers().firstValue("Location").orElseThrow());
             String cookie = response.headers().firstValue("Set-Cookie").orElseThrow();
             String flags = cookie.toLowerCase(java.util.Locale.ROOT);
             assertTrue(flags.contains("samesite=lax") && flags.contains("secure") && flags.contains("httponly"));
             nonce = param(location, "nonce");
+            // Two tabs share the newest binding. The stale tab must leave it untouched.
+            var stale = HttpRequest.newBuilder(URI.create(base + "callback?code=old&state=" + param(olderLocation, "state")))
+                    .header("Cookie", cookie.split(";")[0]).build();
+            assertTrue(assertError(browser, stale).headers().allValues("Set-Cookie").isEmpty());
+            assertEquals(0, exchanges);
             var callback = HttpRequest.newBuilder(URI.create(base + "callback?code=ok&state=" + param(location, "state")))
                     .header("Cookie", cookie.split(";")[0]).build();
             var success = browser.send(callback, HttpResponse.BodyHandlers.discarding());
+            assertTrue(success.headers().firstValue("Set-Cookie").orElseThrow()
+                    .toLowerCase(java.util.Locale.ROOT).contains("max-age=0"));
             assertEquals("/", success.headers().firstValue("Location").orElseThrow());
             assertEquals("ok", success.headers().firstValue("X-Test-Session").orElseThrow());
             var replay = browser.send(callback, HttpResponse.BodyHandlers.discarding());
+            assertTrue(replay.headers().allValues("Set-Cookie").isEmpty());
             assertEquals("/?oidc=error", replay.headers().firstValue("Location").orElseThrow());
             var denied = client.start();
             nonce = param(denied.location(), "nonce");
@@ -316,36 +342,53 @@ class OidcClientTest {
     @EnabledIfEnvironmentVariable(named = "OIDC_BROWSER_TEST", matches = "1")
     void chromiumReturnsFromAnotherSiteWithOnlyTheTransactionCookie() throws Exception {
         Vertx vertx = Vertx.vertx();
+        var pool = JDBCPool.pool(vertx,
+                new JDBCConnectOptions().setJdbcUrl("jdbc:sqlite::memory:"), new PoolOptions().setMaxSize(1));
         try {
-            Router router = Router.router(vertx);
-            var service = mock(AdminAuthService.class);
-            when(service.loginWithOidc()).thenReturn(Future.succeededFuture(
-                    new AdminAuthModels.IssuedSession(null, "test", "test")));
+            var service = new AdminAuthService(vertx, pool);
+            AdminAuthServiceTest.createSchema(pool)
+                    .compose(_ -> service.initialize())
+                    .compose(bootstrap -> service.bootstrap(bootstrap.oneTimeToken(), "owner",
+                            "correct horse battery staple".toCharArray(), true))
+                    .compose(session -> service.logout(session.principal()))
+                    .toCompletionStage().toCompletableFuture().get(15, TimeUnit.SECONDS);
+
+            var discoveryRequests = new AtomicInteger();
+            var provider = new OidcClient(OidcSettings.from(ENV, true), Clock.systemUTC(), request -> {
+                if (request.uri().getPath().equals("/.well-known/openid-configuration")
+                        && discoveryRequests.incrementAndGet() > 2) {
+                    throw new java.io.IOException("Synthetic provider outage");
+                }
+                return send(request);
+            });
+            var http = new HttpVerticle(new OidcRoutes(provider), service) {};
+            http.init(vertx, vertx.getOrCreateContext());
+            Router api = http.initRouter();
             // The synthetic provider uses the nonce as its one-time authorization code.
-            router.get("/auth/oidc/callback").handler(ctx -> {
+            api.get("/auth/oidc/callback").order(-1).handler(ctx -> {
                 nonce = ctx.queryParams().get("code");
                 ctx.next();
             });
-            new OidcRoutes(client).register(router, vertx, _ -> true, service,
-                    (ctx, _) -> ctx.response().addCookie(io.vertx.core.http.Cookie.cookie("session", "ok")
-                            .setSecure(true).setHttpOnly(true).setSameSite(io.vertx.core.http.CookieSameSite.STRICT)
-                            .setPath("/")));
-            router.get("/").handler(ctx -> ctx.end("home"));
+            Router router = Router.router(vertx);
+            router.route("/api/*").subRouter(api);
+            router.get("/").handler(ctx -> ctx.end("Test frontend"));
+
             var server = vertx.createHttpServer().requestHandler(router).listen(0, "127.0.0.1")
-                    .toCompletionStage().toCompletableFuture().get();
+                    .toCompletionStage().toCompletableFuture().get(5, TimeUnit.SECONDS);
             var process = new ProcessBuilder("node", "scripts/oidc-browser.mjs",
                     Integer.toString(server.actualPort())).directory(new java.io.File("../web"))
                     .inheritIO().start();
             try {
-                assertTrue(process.waitFor(45, java.util.concurrent.TimeUnit.SECONDS));
-                assertEquals(0, process.exitValue(), () -> "Chromium callback failed. Check Playwright installation.");
-                verify(service, times(1)).loginWithOidc();
+                assertTrue(process.waitFor(60, TimeUnit.SECONDS), "Chromium integration test timed out");
+                assertEquals(0, process.exitValue(), "Chromium integration test failed");
+                assertEquals(3, discoveryRequests.get());
                 assertEquals(1, exchanges);
             } finally {
                 process.destroyForcibly();
             }
         } finally {
-            vertx.close().toCompletionStage().toCompletableFuture().get();
+            pool.close().toCompletionStage().toCompletableFuture().get(5, TimeUnit.SECONDS);
+            vertx.close().toCompletionStage().toCompletableFuture().get(5, TimeUnit.SECONDS);
         }
     }
 }
