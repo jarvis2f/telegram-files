@@ -43,8 +43,6 @@ public abstract class Transfer {
 
     public Consumer<TransferStatusUpdated> transferStatusUpdated;
 
-    private FileRecord transferRecord;
-
     private static final int MAX_CAPTION_NAME_LENGTH = 80;
 
     private static final int MAX_FILENAME_BYTES = 255;
@@ -82,7 +80,6 @@ public abstract class Transfer {
 
     public void transfer(FileRecord fileRecord) {
         log.debug("Start transfer file {}", fileRecord.id());
-        transferRecord = fileRecord;
         transferStatusUpdated.accept(new TransferStatusUpdated(fileRecord, FileRecord.TransferStatus.transferring, null));
         try {
             File originFile = new File(fileRecord.localPath());
@@ -131,8 +128,6 @@ public abstract class Transfer {
         } catch (Exception e) {
             log.error(e, "Transfer file {} error", fileRecord.id());
             transferStatusUpdated.accept(new TransferStatusUpdated(fileRecord, FileRecord.TransferStatus.error, null));
-        } finally {
-            transferRecord = null;
         }
     }
 
@@ -216,10 +211,6 @@ public abstract class Transfer {
             sanitized = sanitized.substring(0, sanitized.offsetByCodePoints(0, MAX_CAPTION_NAME_LENGTH)).trim();
         }
         return sanitized;
-    }
-
-    public FileRecord getTransferRecord() {
-        return transferRecord;
     }
 
     protected abstract String getTransferPath(FileRecord fileRecord);
