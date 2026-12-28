@@ -33,6 +33,18 @@ public class DataVerticleTest {
         clear(vertx).onComplete(testContext.succeedingThenComplete());
     }
 
+    @Test
+    @DisplayName("Writes after a transaction survive a restart")
+    void writesAfterTransactionSurviveRestart(Vertx vertx) {
+        MessyUtils.await(DataVerticle.pool.withTransaction(connection -> connection.query("SELECT 1").execute()));
+        MessyUtils.await(DataVerticle.settingRepository.createOrUpdate(SettingKey.tags.name(), "saved"));
+
+        vertx.deploymentIDs().forEach(deploymentId -> MessyUtils.await(vertx.undeploy(deploymentId)));
+        MessyUtils.await(vertx.deployVerticle(new DataVerticle()));
+
+        Assertions.assertEquals(List.of("saved"), MessyUtils.await(DataVerticle.settingRepository.getByKey(SettingKey.tags)));
+    }
+
     public static void printDBInfo() {
         if (Config.isSqlite()) {
             log.debug("DB_PATH: " + DataVerticle.getDataPath());
