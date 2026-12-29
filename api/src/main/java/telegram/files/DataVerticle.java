@@ -128,7 +128,7 @@ public class DataVerticle extends AbstractVerticle {
 
         return createPool(vertx,
                 Config.isSqlite() ? new JDBCConnectOptions()
-                        .setJdbcUrl("jdbc:sqlite:%s?journal_mode=WAL&busy_timeout=30000&synchronous=NORMAL&cache_size=-2000".formatted(getDataPath())) :
+                        .setJdbcUrl("jdbc:sqlite:%s?journal_mode=WAL&busy_timeout=30000&synchronous=NORMAL&cache_size=-2000&journal_size_limit=67108864".formatted(getDataPath())) :
                         sqlConnectOptions,
                 poolOptions);
     }

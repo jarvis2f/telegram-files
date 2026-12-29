@@ -15,6 +15,7 @@ import io.vertx.junit5.VertxTestContext;
 import io.vertx.sqlclient.PoolOptions;
 import io.vertx.sqlclient.SqlClient;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.extension.ExtendWith;
 import telegram.files.repository.SettingKey;
 import telegram.files.repository.SettingRecord;
@@ -54,6 +55,17 @@ public class DataVerticleMigrationTest {
                     Assertions.assertEquals(new Version(Start.VERSION), version);
                     testContext.completeNow();
                 })));
+    }
+
+    @Test
+    @EnabledIf("telegram.files.Config#isSqlite")
+    @DisplayName("Test the retained size of the SQLite write-ahead log is limited")
+    void testSqliteJournalSizeLimit(Vertx vertx) {
+        MessyUtils.await(vertx.deployVerticle(new DataVerticle()));
+
+        var result = MessyUtils.await(DataVerticle.pool.query("PRAGMA journal_size_limit").execute());
+
+        Assertions.assertEquals(64 * 1024 * 1024, result.iterator().next().getInteger(0));
     }
 
     @Test
