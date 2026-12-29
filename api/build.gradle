@@ -27,7 +27,7 @@ repositories {
 }
 
 ext {
-    vertxVersion = '5.0.0'
+    vertxVersion = '5.1.10'
 }
 
 dependencies {
