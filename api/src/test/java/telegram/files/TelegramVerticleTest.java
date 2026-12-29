@@ -1,15 +1,26 @@
 package telegram.files;
 
+import io.vertx.core.Future;
+import io.vertx.core.Vertx;
+import io.vertx.core.json.JsonObject;
 import org.drinkless.tdlib.TdApi;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import telegram.files.repository.FileRepository;
 import telegram.files.repository.TelegramRecord;
+
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 public class TelegramVerticleTest {
 
@@ -63,4 +74,54 @@ public class TelegramVerticleTest {
         assertTrue(gateway.requests().isEmpty());
     }
 
+    @Test
+    void repeatedCompletedFileUpdatesAreRateLimited() throws Exception {
+        Vertx vertx = Vertx.vertx();
+        FileRepository fileRepository = DataVerticle.fileRepository;
+        try {
+            DataVerticle.fileRepository = mock(FileRepository.class);
+            when(DataVerticle.fileRepository.getByUniqueId(any())).thenReturn(Future.succeededFuture());
+            ScriptedTelegramGateway gateway = new ScriptedTelegramGateway(_ -> new TdApi.Ok());
+            TelegramVerticle verticle = new TelegramVerticle(
+                    new TelegramRecord(42L, "test", "/tmp/account-fixture", null),
+                    () -> gateway
+            );
+            verticle.init(vertx, vertx.getOrCreateContext());
+            verticle.initializeTelegramGateway();
+            AtomicInteger fileEvents = new AtomicInteger();
+            CountDownLatch endMarker = new CountDownLatch(1);
+            vertx.eventBus().<JsonObject>consumer(EventEnum.TELEGRAM_EVENT.address(), message -> {
+                int type = message.body().getJsonObject("payload").getInteger("type");
+                if (type == EventPayload.TYPE_FILE) fileEvents.incrementAndGet();
+                if (type == EventPayload.TYPE_CONNECTION) endMarker.countDown();
+            });
+
+            for (int i = 0; i < 100; i++) {
+                gateway.emit(completedFileUpdate(i));
+            }
+            gateway.emit(new TdApi.UpdateConnectionState(new TdApi.ConnectionStateReady()));
+
+            assertTrue(endMarker.await(10, TimeUnit.SECONDS));
+            assertTrue(fileEvents.get() < 10, () -> "File events: " + fileEvents.get());
+        } finally {
+            DataVerticle.fileRepository = fileRepository;
+            vertx.close();
+        }
+    }
+
+    private static TdApi.UpdateFile completedFileUpdate(int id) {
+        TdApi.File file = new TdApi.File();
+        file.id = id;
+        file.local = new TdApi.LocalFile();
+        file.local.path = "/tmp/file-" + id;
+        file.local.isDownloadingCompleted = true;
+        file.remote = new TdApi.RemoteFile();
+        file.remote.uniqueId = "file-" + id;
+        return new TdApi.UpdateFile(file) {
+            @Override
+            public String toString() {
+                return file.remote.uniqueId;
+            }
+        };
+    }
 }

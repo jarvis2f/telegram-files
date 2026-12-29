@@ -7,12 +7,14 @@ import cn.hutool.log.LogFactory;
 import io.vertx.core.AbstractVerticle;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
+import io.vertx.core.WorkerExecutor;
 import io.vertx.core.json.JsonObject;
 import org.jooq.lambda.tuple.Tuple3;
 import telegram.files.repository.FileRecord;
 import telegram.files.repository.SettingAutoRecords;
 
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
@@ -26,15 +28,25 @@ public class TransferVerticle extends AbstractVerticle {
 
     private static final int TRANSFER_INTERVAL = 3 * 1000;
 
+    private static final int MAX_LOOKUPS_PER_INTERVAL = 100;
+
+    private static final long MAX_RETRY_DELAY = 5 * 60 * 1000;
+
     private final SettingAutoRecords autoRecords;
 
     private final Map<String, Transfer> transfers = new HashMap<>();
 
     private final BlockingQueue<WaitingTransferFile> waitingTransferFiles = new LinkedBlockingQueue<>();
 
+    private final Map<String, Lookup> completedFiles = new LinkedHashMap<>();
+
+    private boolean isQueueingCompletedFiles = false;
+
     private volatile boolean isStopped = false;
 
-    private volatile Transfer beingTransferred;
+    private WorkerExecutor transferExecutor;
+
+    private Future<Void> currentTransfer = Future.succeededFuture();
 
     public TransferVerticle() {
         this.autoRecords = AutomationsHolder.INSTANCE.autoRecords();
@@ -46,8 +58,10 @@ public class TransferVerticle extends AbstractVerticle {
 
     @Override
     public void start(Promise<Void> startPromise) {
+        transferExecutor = vertx.createSharedWorkerExecutor("transfer", 1, 1, TimeUnit.DAYS);
         initEventConsumer().onSuccess(_ -> {
             vertx.setPeriodic(0, HISTORY_SCAN_INTERVAL, _ -> addHistoryFiles());
+            vertx.setPeriodic(0, TRANSFER_INTERVAL, _ -> queueCompletedFiles());
             vertx.setPeriodic(0, TRANSFER_INTERVAL, _ -> startTransfer());
 
             log.info("""
@@ -64,19 +78,13 @@ public class TransferVerticle extends AbstractVerticle {
     @Override
     public void stop(Promise<Void> stopPromise) {
         isStopped = true;
-        if (beingTransferred != null) {
-            log.info("Wait for transfer to complete, file: %s".formatted(beingTransferred.getTransferRecord().uniqueId()));
-            while (beingTransferred != null) {
-                try {
-                    Thread.sleep(1000);
-                } catch (InterruptedException e) {
-                    log.error("Stop transfer verticle error: %s".formatted(e.getMessage()));
-                    stopPromise.fail(e);
-                }
-            }
+        if (!currentTransfer.isComplete()) {
+            log.info("Wait for transfer to complete");
         }
-        log.info("Transfer verticle stopped");
-        stopPromise.complete();
+        currentTransfer.onComplete(_ -> {
+            log.info("Transfer verticle stopped");
+            stopPromise.complete();
+        });
     }
 
     private Future<Void> initEventConsumer() {
@@ -87,42 +95,79 @@ public class TransferVerticle extends AbstractVerticle {
                 return;
             }
 
-            if (payload.data() != null && payload.data() instanceof Map<?, ?> data && StrUtil.isNotBlank((String) data.get("downloadStatus"))) {
-                FileRecord.DownloadStatus downloadStatus = FileRecord.DownloadStatus.valueOf((String) data.get("downloadStatus"));
-                if (downloadStatus != FileRecord.DownloadStatus.completed) {
-                    return;
-                }
-                FileRecord fileRecord = Future.await(DataVerticle.fileRepository.getByUniqueId((String) data.get("uniqueId")));
-                if (fileRecord == null || "thumbnail".equals(fileRecord.type())) {
-                    // Thumbnails are internal preview files; never transfer them.
-                    return;
-                }
-
-                SettingAutoRecords.Automation automation = null;
-                if (fileRecord.threadChatId() != 0 && fileRecord.messageThreadId() != 0 && fileRecord.threadChatId() == fileRecord.chatId()) {
-                    // thread message file,try to get the main message
-                    FileRecord mainFileRecord = Future.await(DataVerticle.fileRepository.getMainFileByThread(
-                            fileRecord.telegramId(),
-                            fileRecord.threadChatId(),
-                            fileRecord.messageThreadId()));
-                    if (mainFileRecord != null) {
-                        automation = autoRecords.getItem(mainFileRecord.telegramId(), mainFileRecord.chatId());
-                    }
-                } else {
-                    automation = autoRecords.getItem(fileRecord.telegramId(), fileRecord.chatId());
-                }
-
-                if (automation == null || !automation.transfer.enabled || getTransfer(automation) == null) {
-                    return;
-                }
-
-                if (addWaitingTransferFile(automation.telegramId, automation.chatId, fileRecord.uniqueId())) {
-                    log.debug("Add file to transfer queue: %s".formatted(fileRecord.uniqueId()));
-                }
+            if (payload.data() instanceof Map<?, ?> data
+                && FileRecord.DownloadStatus.completed.name().equals(data.get("downloadStatus"))) {
+                completedFiles.putIfAbsent((String) data.get("uniqueId"), Lookup.FIRST);
             }
         });
 
         return Future.succeededFuture();
+    }
+
+    private void queueCompletedFiles() {
+        if (isQueueingCompletedFiles) {
+            return;
+        }
+        isQueueingCompletedFiles = true;
+        try {
+            for (String uniqueId : nextCompletedFiles()) {
+                try {
+                    queueCompletedFile(uniqueId);
+                    completedFiles.remove(uniqueId);
+                } catch (Exception e) {
+                    retryLookup(uniqueId, e);
+                    return;
+                }
+            }
+        } finally {
+            isQueueingCompletedFiles = false;
+        }
+    }
+
+    private List<String> nextCompletedFiles() {
+        long now = System.currentTimeMillis();
+        return completedFiles.entrySet().stream()
+                .filter(entry -> entry.getValue().notBefore() <= now)
+                .limit(MAX_LOOKUPS_PER_INTERVAL)
+                .map(Map.Entry::getKey)
+                .toList();
+    }
+
+    private void retryLookup(String uniqueId, Throwable cause) {
+        Lookup previous = completedFiles.remove(uniqueId);
+        Lookup lookup = (previous == null ? Lookup.FIRST : previous).afterFailure();
+        completedFiles.put(uniqueId, lookup);
+        log.error(cause, "Failed to look up file %s for transfer, failures: %d".formatted(uniqueId, lookup.failures()));
+    }
+
+    private void queueCompletedFile(String uniqueId) {
+        FileRecord fileRecord = Future.await(DataVerticle.fileRepository.getByUniqueId(uniqueId));
+        if (fileRecord == null || "thumbnail".equals(fileRecord.type())) {
+            // Thumbnails are internal preview files; never transfer them.
+            return;
+        }
+
+        SettingAutoRecords.Automation automation = null;
+        if (fileRecord.threadChatId() != 0 && fileRecord.messageThreadId() != 0 && fileRecord.threadChatId() == fileRecord.chatId()) {
+            // thread message file,try to get the main message
+            FileRecord mainFileRecord = Future.await(DataVerticle.fileRepository.getMainFileByThread(
+                    fileRecord.telegramId(),
+                    fileRecord.threadChatId(),
+                    fileRecord.messageThreadId()));
+            if (mainFileRecord != null) {
+                automation = autoRecords.getItem(mainFileRecord.telegramId(), mainFileRecord.chatId());
+            }
+        } else {
+            automation = autoRecords.getItem(fileRecord.telegramId(), fileRecord.chatId());
+        }
+
+        if (automation == null || !automation.transfer.enabled || getTransfer(automation) == null) {
+            return;
+        }
+
+        if (addWaitingTransferFile(automation.telegramId, automation.chatId, fileRecord.uniqueId())) {
+            log.debug("Add file to transfer queue: %s".formatted(fileRecord.uniqueId()));
+        }
     }
 
     private void addHistoryFiles() {
@@ -208,63 +253,51 @@ public class TransferVerticle extends AbstractVerticle {
         });
     }
 
-    public void startTransfer() {
-        if (beingTransferred != null) {
+    private void startTransfer() {
+        if (isStopped || !currentTransfer.isComplete()) {
             return;
         }
-        try {
-            WaitingTransferFile waitingTransferFile = waitingTransferFiles.poll(1, TimeUnit.SECONDS);
-            if (waitingTransferFile == null) {
-                log.trace("No file to transfer");
-                return;
-            }
-            Transfer transfer = transfers.get("%d:%d".formatted(waitingTransferFile.telegramId(), waitingTransferFile.chatId()));
-            if (transfer == null) {
-                return;
-            }
-            if (beingTransferred == transfer) {
-                waitingTransferFiles.add(waitingTransferFile);
-                log.debug("Transfer is busy: %s".formatted(waitingTransferFile.uniqueId));
-                return;
-            }
-            FileRecord fileRecord = Future.await(DataVerticle.fileRepository.getByUniqueId(waitingTransferFile.uniqueId));
-            if (fileRecord == null) {
-                log.error("File not found: %s".formatted(waitingTransferFile.uniqueId));
-                return;
-            }
-
-            startTransfer(fileRecord, transfer);
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) {
-                log.debug("Transfer loop interrupted");
-            } else {
-                log.error(e, "Transfer error");
-            }
+        WaitingTransferFile waitingTransferFile = waitingTransferFiles.poll();
+        if (waitingTransferFile == null) {
+            log.trace("No file to transfer");
+            return;
         }
+        Transfer transfer = transfers.get("%d:%d".formatted(waitingTransferFile.telegramId(), waitingTransferFile.chatId()));
+        if (transfer == null) {
+            return;
+        }
+        currentTransfer = DataVerticle.fileRepository.getByUniqueId(waitingTransferFile.uniqueId())
+                .onFailure(e -> retryLookup(waitingTransferFile.uniqueId(), e))
+                .compose(fileRecord -> {
+                    if (fileRecord == null) {
+                        log.error("File not found: %s".formatted(waitingTransferFile.uniqueId()));
+                        return Future.succeededFuture();
+                    }
+                    return transfer(fileRecord, transfer)
+                            .onFailure(e -> log.error(e, "Transfer error"));
+                });
     }
 
-    public void startTransfer(FileRecord fileRecord, Transfer transfer) {
-        if (isStopped) {
-            return;
-        }
+    private Future<Void> transfer(FileRecord fileRecord, Transfer transfer) {
         if (!fileRecord.isDownloadStatus(FileRecord.DownloadStatus.completed)
             || StrUtil.isBlank(fileRecord.localPath())) {
             log.warn("File {} is not downloaded yet", fileRecord.id());
-            return;
+            return Future.succeededFuture();
         }
         if (fileRecord.transferStatus() != null
             && !fileRecord.isTransferStatus(FileRecord.TransferStatus.idle)) {
             log.debug("File {} transfer status is not idle: {}", fileRecord.id(), fileRecord.transferStatus());
-            return;
+            return Future.succeededFuture();
         }
 
-        beingTransferred = transfer;
-        transfer.transfer(fileRecord);
-        beingTransferred = null;
+        return transferExecutor.executeBlocking(() -> {
+            transfer.transfer(fileRecord);
+            return null;
+        });
     }
 
     private void updateTransferStatus(FileRecord fileRecord, FileRecord.TransferStatus transferStatus, String localPath) {
-        Future.await(DataVerticle.fileRepository.updateTransferStatus(fileRecord.uniqueId(), transferStatus, localPath)
+        MessyUtils.await(DataVerticle.fileRepository.updateTransferStatus(fileRecord.uniqueId(), transferStatus, localPath)
                 .onSuccess(fileUpdated -> {
                     if (fileUpdated != null && !fileUpdated.isEmpty()) {
                         EventPayload payload = EventPayload.build(EventPayload.TYPE_FILE_STATUS, new JsonObject()
@@ -281,5 +314,15 @@ public class TransferVerticle extends AbstractVerticle {
     }
 
     private record WaitingTransferFile(long telegramId, long chatId, String uniqueId) {
+    }
+
+    private record Lookup(int failures, long notBefore) {
+
+        private static final Lookup FIRST = new Lookup(0, 0);
+
+        private Lookup afterFailure() {
+            long delay = Math.min(MAX_RETRY_DELAY, (long) TRANSFER_INTERVAL << Math.min(failures, 10));
+            return new Lookup(failures + 1, System.currentTimeMillis() + delay);
+        }
     }
 }
