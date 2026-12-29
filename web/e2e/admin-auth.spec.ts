@@ -21,6 +21,7 @@ async function installApi(
   page: Page,
   options: {
     bootstrapRequired: boolean;
+    oidcEnabled?: boolean;
     onLogout?: (csrfHeader: string | undefined) => void;
   },
 ) {
@@ -32,7 +33,7 @@ async function installApi(
       return;
     }
     if (path === "/auth/bootstrap/status") {
-      await json(route, 200, { required: options.bootstrapRequired });
+      await json(route, 200, { required: options.bootstrapRequired, oidcEnabled: options.oidcEnabled });
       return;
     }
     if (path === "/auth/session") {
@@ -87,6 +88,7 @@ test("keeps private UI unmounted until login and sends CSRF on logout", async ({
   await expect(
     page.getByText("Administrator sign in", { exact: true }),
   ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Continue with single sign-on" })).toHaveCount(0);
   await expect(
     page.getByRole("heading", { name: "No Accounts Found" }),
   ).toHaveCount(0);
@@ -207,3 +209,21 @@ for (const configured of [false, true]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 }
+
+test("provider failure returns to a working local sign-in", async ({ page }) => {
+  await installApi(page, { bootstrapRequired: false, oidcEnabled: true });
+  await page.route("http://localhost:8080/auth/oidc/start", (route) =>
+    route.fulfill({
+      status: 303,
+      headers: { location: "http://localhost:3000/?oidc=error" },
+    }),
+  );
+  await page.goto("/");
+  await page.getByRole("link", { name: "Continue with single sign-on" }).click();
+  await expect(page.getByText("Single sign-on could not complete", { exact: false })).toBeVisible();
+  await expect(page).toHaveURL("http://localhost:3000/");
+  await page.getByLabel("Username").fill("admin");
+  await page.getByLabel("Password").fill("correct-horse-battery-staple");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "No Accounts Found" })).toBeVisible();
+});
