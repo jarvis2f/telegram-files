@@ -38,7 +38,7 @@ public class TelegramChats {
                 .map(OrderedChat::chatId)
                 .map(chats::get)
                 .filter(Objects::nonNull)
-                .filter(chat -> StrUtil.isBlank(query) || chat.title.contains(query))
+                .filter(chat -> StrUtil.isBlank(query) || StrUtil.containsIgnoreCase(chat.title, query))
                 .limit(limit)
                 .collect(Collectors.toList());
 

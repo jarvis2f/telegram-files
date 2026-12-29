@@ -44,12 +44,17 @@ export const TelegramChatProvider: React.FC<TelegramChatProviderProps> = ({
     setQuery(search);
   }, 500);
 
+  const params = new URLSearchParams({
+    query,
+    archived: String(archived),
+    chatId,
+  });
   const {
     data: chats,
     isLoading,
     mutate,
   } = useSWR<TelegramChat[]>(
-    `/telegram/${accountId}/chats?query=${query}&archived=${archived}&chatId=${chatId ?? ""}`,
+    `/telegram/${accountId}/chats?${params.toString()}`,
   );
 
   const chat = useMemo(
