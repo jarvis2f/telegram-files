@@ -1,5 +1,6 @@
 package telegram.files;
 
+import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.junit5.VertxExtension;
 import io.vertx.junit5.VertxTestContext;
@@ -18,9 +19,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.spy;
 
 @ExtendWith(VertxExtension.class)
 public class RepostedFileTest {
@@ -38,6 +42,12 @@ public class RepostedFileTest {
     private static final long CHAT_ID = 200;
 
     private static final long MESSAGE_ID = 8;
+
+    private static final int OLD_FILE_ID = 3;
+
+    private static final long OTHER_CHAT_ID = 300;
+
+    private static final long MEDIA_ALBUM_ID = 77;
 
     @TempDir
     private Path sourceDirectory;
@@ -60,7 +70,10 @@ public class RepostedFileTest {
         telegram.client = gateway;
         AutomationsHolder.INSTANCE.autoRecords().add(transferAutomation(TELEGRAM_ID, CHAT_ID));
         vertx.deployVerticle(new DataVerticle())
-                .compose(_ -> vertx.deployVerticle(new TransferVerticle(), Config.VIRTUAL_THREAD_DEPLOYMENT_OPTIONS))
+                .compose(_ -> {
+                    DataVerticle.fileRepository = spy(DataVerticle.fileRepository);
+                    return vertx.deployVerticle(new TransferVerticle(), Config.VIRTUAL_THREAD_DEPLOYMENT_OPTIONS);
+                })
                 .onComplete(testContext.succeedingThenComplete());
     }
 
@@ -68,6 +81,7 @@ public class RepostedFileTest {
     void tearDown(Vertx vertx, VertxTestContext testContext) {
         AutomationsHolder.INSTANCE.autoRecords().remove(TELEGRAM_ID, CHAT_ID);
         AutomationsHolder.INSTANCE.autoRecords().remove(OLD_TELEGRAM_ID, OLD_CHANNEL_ID);
+        AutomationsHolder.INSTANCE.autoRecords().remove(TELEGRAM_ID, OTHER_CHAT_ID);
         DataVerticleTest.clear(vertx).onComplete(testContext.succeedingThenComplete());
     }
 
@@ -117,8 +131,8 @@ public class RepostedFileTest {
     }
 
     @Test
-    @DisplayName("A comment file that its channel transfers keeps its record when it is downloaded from another chat")
-    void fileWithTransferKeepsItsRecord() {
+    @DisplayName("A comment file that its channel transfers keeps its source when another account downloads it")
+    void fileWithTransferKeepsItsSourceAcrossAccounts() throws Exception {
         AutomationsHolder.INSTANCE.autoRecords().add(transferAutomation(OLD_TELEGRAM_ID, OLD_CHANNEL_ID));
         createRecord("post", OLD_CHANNEL_ID, FileRecord.DownloadStatus.completed, FileRecord.TransferStatus.completed, "/archive/post.txt");
         createOldRecord(FileRecord.DownloadStatus.idle, FileRecord.TransferStatus.idle, null);
@@ -128,7 +142,85 @@ public class RepostedFileTest {
         FileRecord fileRecord = MessyUtils.await(DataVerticle.fileRepository.getByUniqueId(UNIQUE_ID));
         assertEquals(OLD_CHAT_ID, fileRecord.chatId());
         assertEquals("old caption", fileRecord.caption());
+        assertEquals(OLD_FILE_ID, fileRecord.id());
+
+        file.local.isDownloadingCompleted = true;
+        gateway.emit(updateFile(file));
+
+        assertTrue(eventually(this::isTransferred));
+        fileRecord = MessyUtils.await(DataVerticle.fileRepository.getByUniqueId(UNIQUE_ID));
+        assertEquals(OLD_TELEGRAM_ID, fileRecord.telegramId());
+        assertEquals(OLD_FILE_ID, fileRecord.id());
+    }
+
+    @Test
+    @DisplayName("A file that keeps its source gets the file ID of the same account")
+    void fileThatKeepsItsSourceGetsTheFileIdOfTheSameAccount() {
+        AutomationsHolder.INSTANCE.autoRecords().add(transferAutomation(TELEGRAM_ID, OTHER_CHAT_ID));
+        createOldRecord(FileRecord.DownloadStatus.idle, FileRecord.TransferStatus.idle, null);
+        MessyUtils.await(moveRecordTo(OTHER_CHAT_ID));
+
+        MessyUtils.await(telegram.startDownload(CHAT_ID, MESSAGE_ID, file.id));
+
+        FileRecord fileRecord = MessyUtils.await(DataVerticle.fileRepository.getByUniqueId(UNIQUE_ID));
+        assertEquals(OTHER_CHAT_ID, fileRecord.chatId());
         assertEquals(file.id, fileRecord.id());
+    }
+
+    @Test
+    @DisplayName("A transfer that starts during the source lookup keeps the source and the album")
+    void transferStartedDuringTheLookupKeepsTheSource() {
+        createOldRecord(FileRecord.DownloadStatus.idle, FileRecord.TransferStatus.idle, null);
+        createRecord("album", CHAT_ID, FileRecord.DownloadStatus.idle, FileRecord.TransferStatus.idle, null);
+        MessyUtils.await(execute("UPDATE file_record SET media_album_id = %d WHERE unique_id = 'album'".formatted(MEDIA_ALBUM_ID)));
+        duringTheSourceLookup(() -> execute("UPDATE file_record SET transfer_status = 'transferring' WHERE unique_id = '%s'".formatted(UNIQUE_ID)));
+
+        MessyUtils.await(telegram.startDownload(CHAT_ID, MESSAGE_ID, file.id));
+
+        FileRecord fileRecord = MessyUtils.await(DataVerticle.fileRepository.getByUniqueId(UNIQUE_ID));
+        assertEquals(OLD_TELEGRAM_ID, fileRecord.telegramId());
+        assertEquals(OLD_CHAT_ID, fileRecord.chatId());
+        assertEquals(OLD_FILE_ID, fileRecord.id());
+        assertEquals("old caption", MessyUtils.await(DataVerticle.fileRepository.getByUniqueId("album")).caption());
+    }
+
+    @Test
+    @DisplayName("A source changed during the lookup is kept when its chat transfers the file")
+    void sourceChangedDuringTheLookupIsKept() {
+        AutomationsHolder.INSTANCE.autoRecords().add(transferAutomation(TELEGRAM_ID, OTHER_CHAT_ID));
+        createOldRecord(FileRecord.DownloadStatus.idle, FileRecord.TransferStatus.idle, null);
+        duringTheSourceLookup(() -> moveRecordTo(OTHER_CHAT_ID));
+
+        MessyUtils.await(telegram.startDownload(CHAT_ID, MESSAGE_ID, file.id));
+
+        assertEquals(OTHER_CHAT_ID, MessyUtils.await(DataVerticle.fileRepository.getByUniqueId(UNIQUE_ID)).chatId());
+    }
+
+    @Test
+    @DisplayName("A source changed during the lookup is replaced when its chat does not transfer the file")
+    void sourceChangedDuringTheLookupIsReplaced() {
+        createOldRecord(FileRecord.DownloadStatus.idle, FileRecord.TransferStatus.idle, null);
+        duringTheSourceLookup(() -> moveRecordTo(OTHER_CHAT_ID));
+
+        MessyUtils.await(telegram.startDownload(CHAT_ID, MESSAGE_ID, file.id));
+
+        assertEquals(CHAT_ID, MessyUtils.await(DataVerticle.fileRepository.getByUniqueId(UNIQUE_ID)).chatId());
+    }
+
+    private static void duringTheSourceLookup(Supplier<Future<?>> change) {
+        doAnswer(_ -> change.get().map((FileRecord) null))
+                .when(DataVerticle.fileRepository).getMainFileByThread(OLD_TELEGRAM_ID, OLD_CHAT_ID, 9);
+    }
+
+    private static Future<?> moveRecordTo(long chatId) {
+        return execute("""
+                UPDATE file_record SET telegram_id = %d, chat_id = %d, thread_chat_id = 0, message_thread_id = 0
+                WHERE unique_id = '%s'
+                """.formatted(TELEGRAM_ID, chatId, UNIQUE_ID));
+    }
+
+    private static Future<?> execute(String sql) {
+        return DataVerticle.pool.query(sql).execute();
     }
 
     private TdApi.Object respond(TdApi.Function<?> request) {
@@ -152,7 +244,7 @@ public class RepostedFileTest {
                                      FileRecord.TransferStatus transferStatus,
                                      String localPath) {
         MessyUtils.await(DataVerticle.fileRepository.create(new FileRecord(
-                3, uniqueId, OLD_TELEGRAM_ID, chatId, 5, 0, 1, false, 7, 0, "file", "text/plain", "file.txt",
+                OLD_FILE_ID, uniqueId, OLD_TELEGRAM_ID, chatId, 5, 0, 1, false, 7, 0, "file", "text/plain", "file.txt",
                 null, null, "old caption", null, localPath, downloadStatus.name(), transferStatus.name(),
                 0, null, null, OLD_CHAT_ID, 9, 0
         )));
@@ -175,6 +267,7 @@ public class RepostedFileTest {
         message.id = MESSAGE_ID;
         message.chatId = CHAT_ID;
         message.date = 2;
+        message.mediaAlbumId = MEDIA_ALBUM_ID;
         message.content = content;
         return message;
     }

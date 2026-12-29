@@ -39,7 +39,8 @@ public interface FileRepository {
 
     Future<JsonObject> countWithType(long telegramId, long chatId);
 
-    Future<JsonObject> updateDownloadStatus(int fileId,
+    Future<JsonObject> updateDownloadStatus(long telegramId,
+                                            int fileId,
                                             String uniqueId,
                                             String localPath,
                                             FileRecord.DownloadStatus downloadStatus,
@@ -53,9 +54,9 @@ public interface FileRepository {
                                             FileRecord.TransferStatus transferStatus,
                                             String localPath);
 
-    Future<Void> updateFileId(int fileId, String uniqueId);
+    Future<Void> updateFileId(long telegramId, int fileId, String uniqueId);
 
-    Future<Void> updateSource(FileRecord fileRecord);
+    Future<Boolean> updateSource(FileRecord expected, FileRecord source);
 
     Future<Integer> updateAlbumDataByMediaAlbumId(long mediaAlbumId, String caption, long reactionCount);
 

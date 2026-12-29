@@ -274,7 +274,7 @@ public class DataVerticleTest {
         Long completionDate = 1L;
         int newFileId = 2;
         DataVerticle.fileRepository.create(fileRecord)
-                .compose(r -> DataVerticle.fileRepository.updateDownloadStatus(newFileId, r.uniqueId(), updateLocalPath, FileRecord.DownloadStatus.downloading, completionDate))
+                .compose(r -> DataVerticle.fileRepository.updateDownloadStatus(r.telegramId(), newFileId, r.uniqueId(), updateLocalPath, FileRecord.DownloadStatus.downloading, completionDate))
                 .compose(r -> {
                     testContext.verify(() -> {
                         Assertions.assertEquals(updateLocalPath, r.getString("localPath"));
@@ -341,7 +341,7 @@ public class DataVerticleTest {
         Assertions.assertTrue(MessyUtils.await(repository.getByUniqueId("file-105")).isDownloadStatus(downloading));
 
         var paused = FileRecord.DownloadStatus.paused;
-        MessyUtils.await(repository.updateDownloadStatus(105, unavailable.uniqueId(), null, paused, null));
+        MessyUtils.await(repository.updateDownloadStatus(unavailable.telegramId(), 105, unavailable.uniqueId(), null, paused, null));
         Assertions.assertFalse(MessyUtils.await(repository.reconcileDownloadStatus(unavailable, 105, idle, null, null)));
         Assertions.assertTrue(MessyUtils.await(repository.getByUniqueId("file-105")).isDownloadStatus(paused));
     }

@@ -9,24 +9,26 @@ import telegram.files.repository.FileRecord;
 public class UpdateFileDownloadProcess {
 
     public static void main(String[] args) {
-        if (args.length < 5) {
-            System.out.println("Usage: UpdateFileDownloadProcess <fileId> <uniqueId> <localPath> <downloadStatus> <completionDate>");
+        if (args.length < 6) {
+            System.out.println("Usage: UpdateFileDownloadProcess <telegramId> <fileId> <uniqueId> <localPath> <downloadStatus> <completionDate>");
             System.exit(1);
         }
         System.out.println("Process: " + ProcessHandle.current().pid() + " started");
 
-        int fileId = Integer.parseInt(args[0]);
-        String uniqueId = args[1];
-        String localPath = args[2];
-        String downloadStatus = args[3];
-        Long completionDate = Long.parseLong(args[4]);
+        long telegramId = Long.parseLong(args[0]);
+        int fileId = Integer.parseInt(args[1]);
+        String uniqueId = args[2];
+        String localPath = args[3];
+        String downloadStatus = args[4];
+        Long completionDate = Long.parseLong(args[5]);
 
         try {
             Vertx vertx = Vertx.vertx();
             Future<String> deployVerticle = vertx.deployVerticle(new DataVerticle());
             MessyUtils.await(deployVerticle);
 
-            Future<JsonObject> future = DataVerticle.fileRepository.updateDownloadStatus(fileId,
+            Future<JsonObject> future = DataVerticle.fileRepository.updateDownloadStatus(telegramId,
+                    fileId,
                     uniqueId,
                     localPath,
                     FileRecord.DownloadStatus.valueOf(downloadStatus),

@@ -462,9 +462,8 @@ public class TelegramVerticle extends AbstractVerticle {
                     return DataVerticle.fileRepository.createIfNotExist(fileRecord)
                             .compose(created -> {
                                 if (!created) {
-                                    return dbFileRecord == null
-                                            ? DataVerticle.fileRepository.updateFileId(fileRecord.id(), fileRecord.uniqueId())
-                                            : updateSource(dbFileRecord, fileRecord).mapEmpty();
+                                    return DataVerticle.fileRepository.getByUniqueId(fileRecord.uniqueId())
+                                            .compose(current -> updateSource(current, fileRecord));
                                 }
                                 return Future.succeededFuture();
                             })
@@ -489,7 +488,7 @@ public class TelegramVerticle extends AbstractVerticle {
         return DataVerticle.fileRepository.createIfNotExist(thumbnailRecord)
                 .compose(created -> {
                     if (!created) {
-                        return DataVerticle.fileRepository.updateFileId(thumbnailRecord.id(), thumbnailRecord.uniqueId());
+                        return DataVerticle.fileRepository.updateFileId(telegramRecord.id(), thumbnailRecord.id(), thumbnailRecord.uniqueId());
                     }
                     return Future.succeededFuture();
                 })
@@ -570,7 +569,7 @@ public class TelegramVerticle extends AbstractVerticle {
     public Future<Void> cancelDownload(Integer fileId) {
         return client.execute(new TdApi.GetFile(fileId))
                 .compose(file -> DataVerticle.fileRepository
-                        .updateFileId(file.id, file.remote.uniqueId)
+                        .updateFileId(telegramRecord.id(), file.id, file.remote.uniqueId)
                         .map(file)
                 )
                 .compose(file -> {
@@ -595,7 +594,7 @@ public class TelegramVerticle extends AbstractVerticle {
     public Future<Void> togglePauseDownload(Integer fileId, boolean isPaused) {
         return client.execute(new TdApi.GetFile(fileId))
                 .compose(file -> DataVerticle.fileRepository
-                        .updateFileId(file.id, file.remote.uniqueId)
+                        .updateFileId(telegramRecord.id(), file.id, file.remote.uniqueId)
                         .map(file)
                 )
                 .compose(file -> {
@@ -1349,7 +1348,7 @@ public class TelegramVerticle extends AbstractVerticle {
                     .onSuccess(fileRecord -> {
                         FileRecord.DownloadStatus downloadStatus = TdApiHelp.getDownloadStatus(file);
 
-                        if (fileRecord != null) {
+                        if (fileRecord != null && telegramRecord != null) {
                             if (fileRecord.isDownloadStatus(FileRecord.DownloadStatus.completed) &&
                                 fileRecord.isTransferStatus(FileRecord.TransferStatus.completed)) {
                                 // A downstream consumer may move the transferred file after delivery.
@@ -1364,7 +1363,7 @@ public class TelegramVerticle extends AbstractVerticle {
                                     downloadStatus = FileRecord.DownloadStatus.idle;
                                 }
                             }
-                            DataVerticle.fileRepository.updateDownloadStatus(file.id,
+                            DataVerticle.fileRepository.updateDownloadStatus(telegramRecord.id(), file.id,
                                             file.remote.uniqueId,
                                             finalLocalPath,
                                             downloadStatus,
@@ -1407,18 +1406,35 @@ public class TelegramVerticle extends AbstractVerticle {
     }
 
     private Future<Boolean> updateSource(FileRecord current, FileRecord source) {
-        boolean sameMessage = current.telegramId() == source.telegramId()
-                              && current.chatId() == source.chatId()
-                              && current.messageId() == source.messageId();
-        boolean movable = !sameMessage
+        if (current == null) {
+            return Future.succeededFuture(false);
+        }
+        boolean movable = !isSameMessage(current, source)
                           && current.uniqueId().equals(source.uniqueId())
                           && current.isTransferStatus(FileRecord.TransferStatus.idle);
         return (movable
                 ? AutomationsHolder.INSTANCE.getTransferAutomation(current).map(Objects::isNull)
                 : Future.succeededFuture(false))
-                .compose(moved -> (moved
-                        ? DataVerticle.fileRepository.updateSource(source)
-                        : DataVerticle.fileRepository.updateFileId(source.id(), source.uniqueId())).map(moved));
+                .compose(moved -> moved
+                        ? DataVerticle.fileRepository.updateSource(current, source)
+                                .compose(updated -> updated ? Future.succeededFuture(true) : updateChangedSource(current, source))
+                        : DataVerticle.fileRepository.updateFileId(source.telegramId(), source.id(), source.uniqueId()).map(false));
+    }
+
+    private Future<Boolean> updateChangedSource(FileRecord previous, FileRecord source) {
+        return DataVerticle.fileRepository.getByUniqueId(source.uniqueId())
+                .compose(current -> {
+                    boolean changed = current != null
+                                      && !(isSameMessage(previous, current)
+                                           && Objects.equals(previous.transferStatus(), current.transferStatus()));
+                    return changed ? updateSource(current, source) : Future.succeededFuture(false);
+                });
+    }
+
+    private static boolean isSameMessage(FileRecord first, FileRecord second) {
+        return first.telegramId() == second.telegramId()
+               && first.chatId() == second.chatId()
+               && first.messageId() == second.messageId();
     }
 
     private FileRecord convertFileRecord(TdApi.Message message, TdApi.MessageThreadInfo messageThreadInfo) {
@@ -1445,6 +1461,7 @@ public class TelegramVerticle extends AbstractVerticle {
                             return Future.succeededFuture();
                         }
                         Future<JsonObject> statusUpdated = DataVerticle.fileRepository.updateDownloadStatus(
+                                telegramRecord.id(),
                                 file.id,
                                 file.remote.uniqueId,
                                 file.local.path,
@@ -1464,6 +1481,7 @@ public class TelegramVerticle extends AbstractVerticle {
 
                     return DataVerticle.fileRepository.create(convertFileRecord(message, messageThreadInfo))
                             .compose(_ -> DataVerticle.fileRepository.updateDownloadStatus(
+                                    telegramRecord.id(),
                                     file.id,
                                     file.remote.uniqueId,
                                     file.local.path,
