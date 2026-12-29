@@ -19,11 +19,11 @@ import telegram.files.repository.SettingKey;
 import telegram.files.repository.SettingTimeLimitedDownload;
 
 import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
@@ -45,6 +45,8 @@ public class AutoDownloadVerticle extends AbstractVerticle {
 
     private static final int DOWNLOAD_INTERVAL = 10 * 1000;
 
+    private static final long MAX_RESTORE_DELAY = 5 * 60 * 1000;
+
     private static final List<String> DEFAULT_FILE_TYPE_ORDER = List.of("photo", "video", "audio", "file");
 
     // telegramId -> messages
@@ -55,7 +57,7 @@ public class AutoDownloadVerticle extends AbstractVerticle {
 
     private final SettingAutoRecords autoRecords;
 
-    private final List<SettingAutomationQueue.WaitingDownload> savedDownloads = new CopyOnWriteArrayList<>();
+    private final List<SavedDownload> savedDownloads = new CopyOnWriteArrayList<>();
 
     private int limit = DEFAULT_LIMIT;
 
@@ -66,7 +68,7 @@ public class AutoDownloadVerticle extends AbstractVerticle {
         AutomationsHolder.INSTANCE.registerOnRemoveListener(removedItems -> removedItems.forEach(item -> {
             waitingDownloadMessages.getOrDefault(item.telegramId, new LinkedList<>())
                     .removeIf(m -> m.message.chatId == item.chatId);
-            savedDownloads.removeIf(m -> m.telegramId() == item.telegramId && m.chatId() == item.chatId);
+            savedDownloads.removeIf(saved -> saved.download.telegramId() == item.telegramId && saved.download.chatId() == item.chatId);
         }));
     }
 
@@ -96,7 +98,7 @@ public class AutoDownloadVerticle extends AbstractVerticle {
                                                     addHistoryMessage(auto);
                                                 } else {
                                                     LinkedList<MessageWrapper> messageWrappers = waitingDownloadMessages.get(auto.telegramId);
-                                                    if (savedDownloads.stream().noneMatch(m -> m.historical() && m.telegramId() == auto.telegramId)
+                                                    if (savedDownloads.stream().noneMatch(saved -> saved.download.historical() && saved.download.telegramId() == auto.telegramId)
                                                         && (CollUtil.isEmpty(messageWrappers) ||
                                                             messageWrappers.stream().noneMatch(w -> w.isHistorical))) {
                                                         auto.complete(SettingAutoRecords.HISTORY_DOWNLOAD_STATE);
@@ -142,8 +144,11 @@ public class AutoDownloadVerticle extends AbstractVerticle {
     }
 
     private Future<Void> saveQueue() {
+        List<SettingAutomationQueue.WaitingDownload> downloads = new ArrayList<>(savedDownloads.stream()
+                .map(saved -> saved.download)
+                .toList());
         waitingDownloadMessages.forEach((telegramId, messages) -> messages.forEach(wrapper ->
-                savedDownloads.add(new SettingAutomationQueue.WaitingDownload(
+                downloads.add(new SettingAutomationQueue.WaitingDownload(
                         telegramId, wrapper.message.chatId, wrapper.message.id, wrapper.isHistorical))));
         List<SettingAutomationQueue.WaitingThread> threads = waitingScanThreads.values().stream()
                 .flatMap(List::stream)
@@ -151,12 +156,12 @@ public class AutoDownloadVerticle extends AbstractVerticle {
                 .map(thread -> new SettingAutomationQueue.WaitingThread(
                         thread.telegramId, thread.threadChatId, thread.messageThreadId, thread.nextFileType, thread.nextFromMessageId))
                 .toList();
-        return AutomationsHolder.INSTANCE.saveWaitingDownloads(List.copyOf(savedDownloads), threads);
+        return AutomationsHolder.INSTANCE.saveWaitingDownloads(downloads, threads);
     }
 
     private void restoreQueue() {
         SettingAutomationQueue queue = AutomationsHolder.INSTANCE.queue();
-        savedDownloads.addAll(queue.downloads());
+        queue.downloads().forEach(download -> savedDownloads.add(new SavedDownload(download)));
         queue.threads().forEach(saved -> {
             WaitingScanThread thread = new WaitingScanThread(saved.telegramId(), saved.threadChatId(), saved.messageThreadId());
             thread.nextFileType = saved.nextFileType();
@@ -166,18 +171,40 @@ public class AutoDownloadVerticle extends AbstractVerticle {
     }
 
     private void addSavedDownloads() {
-        savedDownloads.removeIf(saved -> {
-            Optional<TelegramVerticle> telegramVerticle = TelegramVerticles.get(saved.telegramId());
-            if (telegramVerticle.isPresent() && !telegramVerticle.get().authorized) {
-                return false;
-            }
-            telegramVerticle.ifPresent(verticle -> verticle.client
-                    .execute(new TdApi.GetMessage(saved.chatId(), saved.messageId()))
-                    .onSuccess(message -> addWaitingDownloadMessages(saved.telegramId(), List.of(message), true, saved.historical()))
-                    .onFailure(e -> log.warn("Restore waiting download failed. ChatId: %d MessageId: %d %s"
-                            .formatted(saved.chatId(), saved.messageId(), e.getMessage()))));
-            return true;
-        });
+        long now = System.currentTimeMillis();
+        savedDownloads.stream()
+                .filter(saved -> !saved.isRestoring && saved.notBefore <= now)
+                .forEach(saved -> TelegramVerticles.get(saved.download.telegramId())
+                        .filter(telegramVerticle -> telegramVerticle.authorized)
+                        .ifPresent(telegramVerticle -> addSavedDownload(telegramVerticle, saved)));
+    }
+
+    private void addSavedDownload(TelegramVerticle telegramVerticle, SavedDownload saved) {
+        SettingAutomationQueue.WaitingDownload download = saved.download;
+        saved.isRestoring = true;
+        telegramVerticle.client.execute(new TdApi.GetMessage(download.chatId(), download.messageId()))
+                .onComplete(result -> context.runOnContext(_ -> {
+                    saved.isRestoring = false;
+                    if (result.succeeded()) {
+                        if (savedDownloads.remove(saved)) {
+                            addWaitingDownloadMessages(download.telegramId(), List.of(result.result()), true, download.historical());
+                        }
+                        return;
+                    }
+                    log.warn("Restore waiting download failed. ChatId: %d MessageId: %d %s"
+                            .formatted(download.chatId(), download.messageId(), result.cause().getMessage()));
+                    if (isUnavailable(result.cause())) {
+                        savedDownloads.remove(saved);
+                    } else {
+                        saved.notBefore = System.currentTimeMillis() + Math.min(MAX_RESTORE_DELAY, (long) saved.failures * DOWNLOAD_INTERVAL);
+                        saved.failures++;
+                    }
+                }));
+    }
+
+    private static boolean isUnavailable(Throwable cause) {
+        return cause instanceof TelegramRunException e
+               && (e.getError().code == 404 || "Can't access the chat".equals(e.getError().message));
     }
 
     private Future<Void> initAutoDownload() {
@@ -491,6 +518,20 @@ public class AutoDownloadVerticle extends AbstractVerticle {
                                 .onFailure(e -> log.error("Auto download fail. Get message failed: %s".formatted(e.getMessage())));
                     }
                 });
+    }
+
+    private static class SavedDownload {
+        public final SettingAutomationQueue.WaitingDownload download;
+
+        public boolean isRestoring;
+
+        public int failures;
+
+        public long notBefore;
+
+        public SavedDownload(SettingAutomationQueue.WaitingDownload download) {
+            this.download = download;
+        }
     }
 
     private static class ScanParams {

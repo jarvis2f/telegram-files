@@ -32,9 +32,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @ExtendWith(VertxExtension.class)
 public class AutomationQueueTest {
 
-    private static final long TELEGRAM_ID = 42;
+    static final long TELEGRAM_ID = 42;
 
-    private static final long CHAT_ID = 100;
+    static final long CHAT_ID = 100;
 
     @TempDir
     private Path sourceDirectory;
@@ -46,6 +46,8 @@ public class AutomationQueueTest {
 
     private TelegramVerticle telegram;
 
+    private volatile TdApi.Error messageError;
+
     @BeforeEach
     void setUp(Vertx vertx, VertxTestContext testContext) {
         telegram = new TelegramVerticle(new TelegramRecord(TELEGRAM_ID, "test", "/tmp/account-42", null), () -> gateway);
@@ -53,7 +55,7 @@ public class AutomationQueueTest {
         telegram.client = gateway;
         telegram.authorized = true;
         TelegramVerticles.add(telegram);
-        AutomationsHolder.INSTANCE.autoRecords().add(automation());
+        AutomationsHolder.INSTANCE.autoRecords().add(automation(destinationDirectory));
         vertx.deployVerticle(new DataVerticle()).onComplete(testContext.succeedingThenComplete());
     }
 
@@ -67,18 +69,56 @@ public class AutomationQueueTest {
     @Test
     @DisplayName("Waiting downloads are started after a restart")
     void waitingDownloadsAreStartedAfterRestart(Vertx vertx) throws Exception {
-        MessyUtils.await(DataVerticle.settingRepository.createOrUpdate(SettingKey.autoDownloadLimit.name(), "0"));
-        String deploymentId = MessyUtils.await(vertx.deployVerticle(new AutoDownloadVerticle(), Config.VIRTUAL_THREAD_DEPLOYMENT_OPTIONS));
-        vertx.eventBus().publish(EventEnum.MESSAGE_RECEIVED.address(),
-                JsonObject.of("telegramId", TELEGRAM_ID, "chatId", CHAT_ID, "messageId", 101));
-        assertTrue(eventually(() -> gateway.requests().stream().anyMatch(TdApi.GetMessage.class::isInstance)));
-
-        restart(vertx, deploymentId);
-        MessyUtils.await(DataVerticle.settingRepository.createOrUpdate(SettingKey.autoDownloadLimit.name(), "5"));
+        saveWaitingDownload(vertx);
         assertFalse(isDownloadStarted(101));
+
         MessyUtils.await(vertx.deployVerticle(new AutoDownloadVerticle(), Config.VIRTUAL_THREAD_DEPLOYMENT_OPTIONS));
 
         assertTrue(eventually(() -> isDownloadStarted(101)));
+    }
+
+    @Test
+    @DisplayName("A waiting download is started after a failed lookup")
+    void waitingDownloadIsStartedAfterAFailedLookup(Vertx vertx) throws Exception {
+        saveWaitingDownload(vertx);
+        messageError = new TdApi.Error(500, "Request aborted");
+        MessyUtils.await(vertx.deployVerticle(new AutoDownloadVerticle(), Config.VIRTUAL_THREAD_DEPLOYMENT_OPTIONS));
+        assertTrue(eventually(() -> messageLookups() == 2));
+        assertFalse(isDownloadStarted(101));
+
+        messageError = null;
+
+        assertTrue(eventually(() -> isDownloadStarted(101)));
+    }
+
+    @Test
+    @DisplayName("A waiting download whose lookup is pending is looked up once and saved again")
+    void waitingDownloadWithPendingLookupIsSavedAgain(Vertx vertx) throws Exception {
+        saveWaitingDownload(vertx);
+        gateway.delayNext(TdApi.GetMessage.class);
+        String deploymentId = MessyUtils.await(vertx.deployVerticle(new AutoDownloadVerticle(), Config.VIRTUAL_THREAD_DEPLOYMENT_OPTIONS));
+        assertTrue(eventually(() -> messageLookups() == 2));
+        Thread.sleep(11_000);
+        assertEquals(2, messageLookups());
+
+        restart(vertx, deploymentId);
+        MessyUtils.await(vertx.deployVerticle(new AutoDownloadVerticle(), Config.VIRTUAL_THREAD_DEPLOYMENT_OPTIONS));
+
+        assertTrue(eventually(() -> isDownloadStarted(101)));
+    }
+
+    @Test
+    @DisplayName("A waiting download whose message was deleted is not saved again")
+    void waitingDownloadOfDeletedMessageIsNotSavedAgain(Vertx vertx) throws Exception {
+        saveWaitingDownload(vertx);
+        messageError = new TdApi.Error(404, "Not Found");
+        String deploymentId = MessyUtils.await(vertx.deployVerticle(new AutoDownloadVerticle(), Config.VIRTUAL_THREAD_DEPLOYMENT_OPTIONS));
+        assertTrue(eventually(() -> messageLookups() == 2));
+        Thread.sleep(500);
+
+        restart(vertx, deploymentId);
+
+        assertEquals(List.of(), AutomationsHolder.INSTANCE.queue().downloads());
     }
 
     @Test
@@ -86,17 +126,32 @@ public class AutomationQueueTest {
     void waitingTransfersAreStartedAfterRestart(Vertx vertx) throws Exception {
         List<String> files = List.of("first", "second", "third");
         for (String file : files) {
-            createDownloadedFile(files.indexOf(file) + 1, file);
+            createDownloadedFile(files.indexOf(file) + 1, sourceDirectory.resolve(file));
         }
         String deploymentId = MessyUtils.await(vertx.deployVerticle(new TransferVerticle(), Config.VIRTUAL_THREAD_DEPLOYMENT_OPTIONS));
         files.forEach(file -> publishCompleted(vertx, file));
         Thread.sleep(1500);
 
         restart(vertx, deploymentId);
-        assertFalse(files.stream().allMatch(this::isTransferred));
+        assertFalse(files.stream().allMatch(AutomationQueueTest::isTransferred));
         MessyUtils.await(vertx.deployVerticle(new TransferVerticle(), Config.VIRTUAL_THREAD_DEPLOYMENT_OPTIONS));
 
-        assertTrue(eventually(() -> files.stream().allMatch(this::isTransferred)));
+        assertTrue(eventually(() -> files.stream().allMatch(AutomationQueueTest::isTransferred)));
+    }
+
+    private void saveWaitingDownload(Vertx vertx) throws Exception {
+        MessyUtils.await(DataVerticle.settingRepository.createOrUpdate(SettingKey.autoDownloadLimit.name(), "0"));
+        String deploymentId = MessyUtils.await(vertx.deployVerticle(new AutoDownloadVerticle(), Config.VIRTUAL_THREAD_DEPLOYMENT_OPTIONS));
+        vertx.eventBus().publish(EventEnum.MESSAGE_RECEIVED.address(),
+                JsonObject.of("telegramId", TELEGRAM_ID, "chatId", CHAT_ID, "messageId", 101));
+        assertTrue(eventually(() -> messageLookups() == 1));
+
+        restart(vertx, deploymentId);
+        MessyUtils.await(DataVerticle.settingRepository.createOrUpdate(SettingKey.autoDownloadLimit.name(), "5"));
+    }
+
+    private long messageLookups() {
+        return gateway.requests().stream().filter(TdApi.GetMessage.class::isInstance).count();
     }
 
     private static void restart(Vertx vertx, String deploymentId) throws Exception {
@@ -107,7 +162,7 @@ public class AutomationQueueTest {
                 MessyUtils.await(DataVerticle.settingRepository.getByKey(SettingKey.automationQueue)));
     }
 
-    private static void clearMemory() throws Exception {
+    static void clearMemory() throws Exception {
         AutomationsHolder.INSTANCE.autoRecords().remove(TELEGRAM_ID, CHAT_ID);
         setField("initialized", false);
         setField("queue", SettingAutomationQueue.EMPTY);
@@ -122,13 +177,14 @@ public class AutomationQueueTest {
     private TdApi.Object respond(TdApi.Function<?> request) {
         return switch (request) {
             case TdApi.GetFile getFile -> file(getFile.fileId);
+            case TdApi.GetMessage _ when messageError != null -> messageError;
             case TdApi.GetMessage getMessage -> message((int) getMessage.messageId);
             case TdApi.GetMessageThread _ -> new TdApi.Error(400, "Message has no thread");
             default -> new TdApi.Ok();
         };
     }
 
-    private SettingAutoRecords.Automation automation() {
+    static SettingAutoRecords.Automation automation(Path destinationDirectory) {
         SettingAutoRecords.Automation automation = new SettingAutoRecords.Automation();
         automation.telegramId = TELEGRAM_ID;
         automation.chatId = CHAT_ID;
@@ -145,8 +201,8 @@ public class AutomationQueueTest {
         return automation;
     }
 
-    private void createDownloadedFile(int id, String uniqueId) throws IOException {
-        Path file = Files.writeString(sourceDirectory.resolve(uniqueId), uniqueId);
+    static void createDownloadedFile(int id, Path file) throws IOException {
+        String uniqueId = Files.writeString(file, "content").getFileName().toString();
         MessyUtils.await(DataVerticle.fileRepository.create(new FileRecord(
                 id, uniqueId, TELEGRAM_ID, CHAT_ID, id, 0, 1, false, 1, 0, "file", null, uniqueId, null, null, null, null,
                 file.toString(), FileRecord.DownloadStatus.completed.name(), FileRecord.TransferStatus.idle.name(),
@@ -154,7 +210,7 @@ public class AutomationQueueTest {
         )));
     }
 
-    private static void publishCompleted(Vertx vertx, String uniqueId) {
+    static void publishCompleted(Vertx vertx, String uniqueId) {
         EventPayload payload = EventPayload.build(EventPayload.TYPE_FILE_STATUS, new JsonObject()
                 .put("uniqueId", uniqueId)
                 .put("downloadStatus", FileRecord.DownloadStatus.completed.name()));
@@ -162,7 +218,7 @@ public class AutomationQueueTest {
                 JsonObject.of("telegramId", TELEGRAM_ID, "payload", JsonObject.mapFrom(payload)));
     }
 
-    private boolean isTransferred(String uniqueId) {
+    static boolean isTransferred(String uniqueId) {
         return MessyUtils.await(DataVerticle.fileRepository.getByUniqueId(uniqueId))
                 .isTransferStatus(FileRecord.TransferStatus.completed);
     }
@@ -172,7 +228,7 @@ public class AutomationQueueTest {
                 .anyMatch(request -> request instanceof TdApi.AddFileToDownloads add && add.fileId == id);
     }
 
-    private static TdApi.File file(int id) {
+    static TdApi.File file(int id) {
         TdApi.LocalFile local = new TdApi.LocalFile();
         local.path = "";
         local.canBeDownloaded = true;
@@ -181,7 +237,7 @@ public class AutomationQueueTest {
         return new TdApi.File(id, 1, 1, local, remote);
     }
 
-    private static TdApi.Message message(int id) {
+    static TdApi.Message message(int id) {
         TdApi.MessageDocument content = new TdApi.MessageDocument();
         content.document = new TdApi.Document("file.txt", "text/plain", null, null, file(id));
         content.caption = new TdApi.FormattedText("", null);
@@ -192,8 +248,8 @@ public class AutomationQueueTest {
         return message;
     }
 
-    private static boolean eventually(BooleanSupplier condition) throws InterruptedException {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+    static boolean eventually(BooleanSupplier condition) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(40);
         while (System.nanoTime() < deadline) {
             if (condition.getAsBoolean()) {
                 return true;
