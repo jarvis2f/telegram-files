@@ -14,7 +14,7 @@ import telegram.files.repository.FileRecord;
 import telegram.files.repository.SettingAutoRecords;
 
 import java.util.HashMap;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
@@ -28,13 +28,19 @@ public class TransferVerticle extends AbstractVerticle {
 
     private static final int TRANSFER_INTERVAL = 3 * 1000;
 
+    private static final int MAX_LOOKUPS_PER_INTERVAL = 100;
+
+    private static final long MAX_RETRY_DELAY = 5 * 60 * 1000;
+
     private final SettingAutoRecords autoRecords;
 
     private final Map<String, Transfer> transfers = new HashMap<>();
 
     private final BlockingQueue<WaitingTransferFile> waitingTransferFiles = new LinkedBlockingQueue<>();
 
-    private final LinkedHashSet<String> completedFiles = new LinkedHashSet<>();
+    private final Map<String, Lookup> completedFiles = new LinkedHashMap<>();
+
+    private boolean isQueueingCompletedFiles = false;
 
     private volatile boolean isStopped = false;
 
@@ -91,7 +97,7 @@ public class TransferVerticle extends AbstractVerticle {
 
             if (payload.data() instanceof Map<?, ?> data
                 && FileRecord.DownloadStatus.completed.name().equals(data.get("downloadStatus"))) {
-                completedFiles.add((String) data.get("uniqueId"));
+                completedFiles.putIfAbsent((String) data.get("uniqueId"), Lookup.FIRST);
             }
         });
 
@@ -99,14 +105,39 @@ public class TransferVerticle extends AbstractVerticle {
     }
 
     private void queueCompletedFiles() {
-        while (!completedFiles.isEmpty()) {
-            String uniqueId = completedFiles.removeFirst();
-            try {
-                queueCompletedFile(uniqueId);
-            } catch (Exception e) {
-                log.error(e, "Failed to queue file for transfer: %s".formatted(uniqueId));
-            }
+        if (isQueueingCompletedFiles) {
+            return;
         }
+        isQueueingCompletedFiles = true;
+        try {
+            for (String uniqueId : nextCompletedFiles()) {
+                try {
+                    queueCompletedFile(uniqueId);
+                    completedFiles.remove(uniqueId);
+                } catch (Exception e) {
+                    retryLookup(uniqueId, e);
+                    return;
+                }
+            }
+        } finally {
+            isQueueingCompletedFiles = false;
+        }
+    }
+
+    private List<String> nextCompletedFiles() {
+        long now = System.currentTimeMillis();
+        return completedFiles.entrySet().stream()
+                .filter(entry -> entry.getValue().notBefore() <= now)
+                .limit(MAX_LOOKUPS_PER_INTERVAL)
+                .map(Map.Entry::getKey)
+                .toList();
+    }
+
+    private void retryLookup(String uniqueId, Throwable cause) {
+        Lookup previous = completedFiles.remove(uniqueId);
+        Lookup lookup = (previous == null ? Lookup.FIRST : previous).afterFailure();
+        completedFiles.put(uniqueId, lookup);
+        log.error(cause, "Failed to look up file %s for transfer, failures: %d".formatted(uniqueId, lookup.failures()));
     }
 
     private void queueCompletedFile(String uniqueId) {
@@ -236,14 +267,15 @@ public class TransferVerticle extends AbstractVerticle {
             return;
         }
         currentTransfer = DataVerticle.fileRepository.getByUniqueId(waitingTransferFile.uniqueId())
+                .onFailure(e -> retryLookup(waitingTransferFile.uniqueId(), e))
                 .compose(fileRecord -> {
                     if (fileRecord == null) {
                         log.error("File not found: %s".formatted(waitingTransferFile.uniqueId()));
                         return Future.succeededFuture();
                     }
-                    return transfer(fileRecord, transfer);
-                })
-                .onFailure(e -> log.error(e, "Transfer error"));
+                    return transfer(fileRecord, transfer)
+                            .onFailure(e -> log.error(e, "Transfer error"));
+                });
     }
 
     private Future<Void> transfer(FileRecord fileRecord, Transfer transfer) {
@@ -282,5 +314,15 @@ public class TransferVerticle extends AbstractVerticle {
     }
 
     private record WaitingTransferFile(long telegramId, long chatId, String uniqueId) {
+    }
+
+    private record Lookup(int failures, long notBefore) {
+
+        private static final Lookup FIRST = new Lookup(0, 0);
+
+        private Lookup afterFailure() {
+            long delay = Math.min(MAX_RETRY_DELAY, (long) TRANSFER_INTERVAL << Math.min(failures, 10));
+            return new Lookup(failures + 1, System.currentTimeMillis() + delay);
+        }
     }
 }
