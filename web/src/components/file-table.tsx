@@ -99,7 +99,7 @@ export function FileTable({
   link,
 }: FileTableProps) {
   const { t } = useI18n();
-  const [selectedFiles, setSelectedFiles] = useState<Set<number>>(new Set());
+  const [selectedIds, setSelectedFiles] = useState<Set<number>>(new Set());
   // Row last clicked, the start of a Shift+click range.
   const lastSelectedFileId = useRef<number | null>(null);
   const tableParentRef = useRef<HTMLDivElement>(null);
@@ -232,8 +232,20 @@ export function FileTable({
     }
   }, [rowHeight]);
 
+  // Filters and live updates can replace rows without changing the row count.
+  const selectedFiles = useMemo(() => {
+    if (selectedIds.size === 0) return selectedIds;
+    const loaded = new Set<number>();
+    for (const { id } of files) {
+      if (selectedIds.has(id)) loaded.add(id);
+    }
+    return loaded;
+  }, [files, selectedIds]);
+  const allSelected =
+    files.length > 0 && files.every(({ id }) => selectedFiles.has(id));
+
   const handleSelectAll = () => {
-    if (selectedFiles.size === files.length) {
+    if (allSelected) {
       setSelectedFiles(new Set());
     } else {
       setSelectedFiles(new Set(files.map((file) => file.id)));
@@ -337,7 +349,8 @@ export function FileTable({
             <div className="w-[30px] text-center">
               <Checkbox
                 aria-label={t("Select all files")}
-                checked={selectedFiles.size === files.length}
+                checked={allSelected}
+                disabled={files.length === 0}
                 onCheckedChange={handleSelectAll}
               />
             </div>
