@@ -363,7 +363,7 @@ public class HttpVerticle extends AbstractVerticle {
 
     private void handleBootstrapStatus(RoutingContext ctx) {
         adminAuthService.bootstrapRequired()
-                .onSuccess(required -> ctx.json(JsonObject.of("required", required, "oidcEnabled", oidc.enabled() && !required)))
+                .onSuccess(required -> ctx.json(oidc.bootstrapStatus(required)))
                 .onFailure(failure -> respondFailure(ctx, failure));
     }
 

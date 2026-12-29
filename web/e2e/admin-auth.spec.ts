@@ -22,6 +22,7 @@ async function installApi(
   options: {
     bootstrapRequired: boolean;
     oidcEnabled?: boolean;
+    oidcProviderName?: string;
     onLogout?: (csrfHeader: string | undefined) => void;
   },
 ) {
@@ -36,6 +37,7 @@ async function installApi(
       await json(route, 200, {
         required: options.bootstrapRequired,
         oidcEnabled: options.oidcEnabled,
+        oidcProviderName: options.oidcProviderName,
       });
       return;
     }
@@ -222,6 +224,35 @@ for (const configured of [false, true]) {
     ).toBe(true);
   });
 }
+
+test("localizes the configured provider and wraps long names on mobile", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.addInitScript(() =>
+    localStorage.setItem("telegram-files-locale", "it"),
+  );
+  const provider = "Pocket ID & " + "x".repeat(52);
+  await installApi(page, {
+    bootstrapRequired: false,
+    oidcEnabled: true,
+    oidcProviderName: provider,
+  });
+  await page.goto("/");
+  const link = page.getByRole("link", { name: "Continua con " + provider });
+  await expect(link).toBeVisible();
+  await expect(link).toHaveAttribute(
+    "href",
+    "http://localhost:8080/auth/oidc/start",
+  );
+  expect(
+    await link.evaluate(
+      (el) =>
+        el.scrollWidth <= el.clientWidth &&
+        el.getBoundingClientRect().right <= innerWidth,
+    ),
+  ).toBe(true);
+});
 
 test("provider failure returns to a working local sign-in", async ({
   page,

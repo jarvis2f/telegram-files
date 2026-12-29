@@ -10,7 +10,10 @@ import java.nio.file.Path;
 import java.util.Map;
 
 /** One trusted issuer and exactly one allowed subject for the existing local administrator. */
-record OidcSettings(URI issuer, ClientID client, Secret secret, URI callback, String subject) {
+record OidcSettings(URI issuer, ClientID client, Secret secret, URI callback, String subject,
+                    String providerName) {
+    private static final int MAX_PROVIDER_NAME_LENGTH = 64;
+
     static OidcSettings from(Map<String, String> env, boolean secureCookies) {
         String enabled = env.getOrDefault("OIDC_ENABLED", "false");
         if ("false".equalsIgnoreCase(enabled)) return null;
@@ -36,7 +39,18 @@ record OidcSettings(URI issuer, ClientID client, Secret secret, URI callback, St
         }
         if (secret.isBlank()) throw new IllegalArgumentException("Empty OIDC secret");
         return new OidcSettings(issuer, new ClientID(required(env, "OIDC_CLIENT_ID")), new Secret(secret),
-                callback, required(env, "OIDC_ADMIN_SUBJECT"));
+                callback, required(env, "OIDC_ADMIN_SUBJECT"), providerName(env.getOrDefault("OIDC_PROVIDER_NAME", "")));
+    }
+
+    private static String providerName(String raw) {
+        if (raw.codePoints().anyMatch(c -> Character.isISOControl(c) || c == 0x2028 || c == 0x2029)) {
+            throw new IllegalArgumentException("Invalid control character in OIDC_PROVIDER_NAME");
+        }
+        String name = raw.strip();
+        if (name.codePointCount(0, name.length()) > MAX_PROVIDER_NAME_LENGTH) {
+            throw new IllegalArgumentException("OIDC_PROVIDER_NAME exceeds " + MAX_PROVIDER_NAME_LENGTH + " characters");
+        }
+        return name.isEmpty() ? null : name;
     }
 
     private static String required(Map<String, String> env, String key) {
