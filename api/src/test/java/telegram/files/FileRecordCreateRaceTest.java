@@ -4,6 +4,7 @@ import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.junit5.VertxExtension;
 import io.vertx.junit5.VertxTestContext;
+import io.vertx.sqlclient.Row;
 import org.drinkless.tdlib.TdApi;
 import org.jooq.lambda.tuple.Tuple;
 import org.junit.jupiter.api.AfterEach;
@@ -96,7 +97,7 @@ public class FileRecordCreateRaceTest {
     }
 
     @Test
-    @DisplayName("Registering a downloaded file that another account has just recorded updates that record")
+    @DisplayName("Registering a downloaded file that another account has just recorded updates that record and keeps its file id")
     void downloadedFileRecordedByAnotherAccountIsUpdated(Vertx vertx, VertxTestContext testContext) {
         DataVerticle.fileRepository = fileRepository;
 
@@ -108,10 +109,12 @@ public class FileRecordCreateRaceTest {
                             .when(fileRepository).getByUniqueId(FILE_RECORD.uniqueId());
                     return registerDownloadedFile(vertx, 2, 12);
                 })
-                .compose(_ -> DataVerticle.pool.query("SELECT download_status FROM file_record").execute())
+                .compose(_ -> DataVerticle.pool.query("SELECT id, download_status FROM file_record").execute())
                 .onComplete(testContext.succeeding(rows -> testContext.verify(() -> {
                     Assertions.assertEquals(1, rows.size());
-                    Assertions.assertEquals(FileRecord.DownloadStatus.completed.name(), rows.iterator().next().getString("download_status"));
+                    Row stored = rows.iterator().next();
+                    Assertions.assertEquals(FILE_RECORD.id(), stored.getInteger("id"));
+                    Assertions.assertEquals(FileRecord.DownloadStatus.completed.name(), stored.getString("download_status"));
                     testContext.completeNow();
                 })));
     }
