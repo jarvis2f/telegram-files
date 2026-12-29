@@ -159,6 +159,26 @@ public class DataVerticleMigrationTest {
         assertUpgradedDatabase(vertx);
     }
 
+    @Test
+    @DisplayName("Test migration from 0.4.2 repairs the download status of transferred files")
+    void testTransferredFilesMigrationFrom042(Vertx vertx) {
+        create042Database(vertx, """
+                INSERT INTO file_record (id, unique_id, telegram_id, date, type, download_status, transfer_status)
+                VALUES (1, 'reset', 1, 1, 'video', 'idle', 'completed'),
+                       (2, 'failed', 1, 1, 'video', 'error', 'completed'),
+                       (3, 'downloading-again', 1, 1, 'video', 'downloading', 'completed'),
+                       (4, 'never-downloaded', 1, 1, 'video', 'idle', 'idle'),
+                       (5, 'reset', 2, 2, 'video', 'completed', 'idle')
+                """);
+
+        MessyUtils.await(vertx.deployVerticle(new DataVerticle()));
+
+        Assertions.assertEquals(List.of("1 reset completed", "2 failed completed", "3 downloading-again downloading", "4 never-downloaded idle"),
+                executeQuery(vertx, "SELECT * FROM file_record ORDER BY id").stream()
+                        .map(row -> "%d %s %s".formatted(row.getInteger("id"), row.getString("unique_id"), row.getString("download_status")))
+                        .toList());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
             "INDEX uk_file_unique_id ON file_record (unique_id)",

@@ -156,6 +156,12 @@ public record FileRecord(int id, //file id will change
             }),
             MapUtil.entry(new Version("0.2.4"), new String[]{
                     "ALTER TABLE file_record ADD COLUMN reaction_count BIGINT DEFAULT 0;",
+            }),
+            MapUtil.entry(new Version("0.4.3"), new String[]{
+                    """
+                    UPDATE file_record SET download_status = 'completed'
+                    WHERE transfer_status = 'completed' AND download_status IN ('idle', 'error');
+                    """
             })
     ));
 
