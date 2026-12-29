@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
+        "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker">
+    <property name="charset" value="UTF-8"/>
+    <module name="FileTabCharacter"/>
+    <module name="TreeWalker">
+        <module name="OuterTypeFilename"/>
+        <module name="TypeName"/>
+        <module name="MethodName">
+            <property name="format" value="^[a-z][a-zA-Z0-9_]*$"/>
+        </module>
+        <module name="LeftCurly">
+            <property name="tokens" value="CLASS_DEF,INTERFACE_DEF,ENUM_DEF,RECORD_DEF,LITERAL_IF,LITERAL_FOR,LITERAL_WHILE,LITERAL_TRY,LITERAL_CATCH"/>
+        </module>
+        <module name="WhitespaceAfter"/>
+        <module name="EmptyStatement"/>
+        <module name="RedundantImport"/>
+    </module>
+</module>

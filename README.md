@@ -250,34 +250,26 @@ docker build -t jarvis2f/telegram-files .
   feedback, or ask questions.
 - **🐛 [Report Issues](https://github.com/jarvis2f/telegram-files/issues)**: Submit bugs found or log feature requests
   for the `telegram-files` project.
-- **💡 [Submit Pull Requests](https://github.com/jarvis2f/telegram-files/blob/main/CONTRIBUTING.md)**: Review open PRs,
-  and submit your own PRs.
+- **💡 [Submit Pull Requests](AGENTS.md)**: People and agents follow the same development and verification rules.
 
 <details closed>
 <summary>Contributing Guidelines</summary>
 
-1. **Fork the Repository**: Start by forking the project repository to your github account.
-2. **Clone Locally**: Clone the forked repository to your local machine using a git client.
+1. Fork the repository and start from `dev` with JDK 25 and Node 22.
    ```sh
-   git clone https://github.com/jarvis2f/telegram-files
+   git clone https://github.com/YOUR-USERNAME/telegram-files.git
+   cd telegram-files
+   git switch -c fix-download origin/dev
+   git config --local core.hooksPath .githooks
+   (cd web && npm ci)
    ```
-3. **Create a New Branch**: Always work on a new branch, giving it a descriptive name.
+2. Make a focused change, run the [relevant tests](AGENTS.md#setup-and-verification) and stage the intended files.
    ```sh
-   git checkout -b new-feature-x
+   .githooks/pre-commit
+   git commit -m 'fix(download): 🐛 handle interrupted downloads'
+   git push -u origin fix-download
    ```
-4. **Make Your Changes**: Develop and test your changes locally.
-5. **Commit Your Changes**: Commit with a clear message describing your updates.
-   ```sh
-   git commit -m 'Implemented new feature x.'
-   ```
-6. **Push to github**: Push the changes to your forked repository.
-   ```sh
-   git push origin new-feature-x
-   ```
-7. **Submit a Pull Request**: Create a PR against the original project repository. Clearly describe the changes and
-   their motivations.
-8. **Review**: Once your PR is reviewed and approved, it will be merged into the main branch. Congratulations on your
-   contribution!
+3. Open a PR to `jarvis2f/telegram-files:dev` and complete the template. Maintainers release from the upstream `dev` branch to `main`.
 
 </details>
 

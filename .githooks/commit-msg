@@ -1,0 +1,28 @@
+#!/usr/bin/env node
+const { readFileSync } = require("node:fs");
+const [subject] = readFileSync(process.argv[2], "utf8").split(/\r?\n/);
+
+// Preserve Git's generated merge and revert subjects.
+if (
+  /^(Merge (branch |remote-tracking branch |pull request |tag |commit )|Revert ".+"$)/.test(
+    subject,
+  )
+) {
+  process.exit(0);
+}
+
+const gitmoji = new Set(
+  "🎨 ⚡ 🔥 🐛 🚑 ✨ 📝 🚀 💄 🎉 ✅ 🔒 🔐 🔖 🚨 🚧 💚 ⬇ ⬆ 📌 👷 📈 ♻ ➕ ➖ 🔧 🔨 🌐 ✏ 💩 ⏪ 🔀 📦 👽 🚚 📄 💥 🍱 ♿ 💡 🍻 💬 🗃 🔊 🔇 👥 🚸 🏗 📱 🤡 🥚 🙈 📸 ⚗ 🔍 🏷 🌱 🚩 🥅 💫 🗑 🛂 🩹 🧐 ⚰ 🧪 👔 🩺 🧱 🧑‍💻 💸 🧵 🦺".split(
+    " ",
+  ),
+);
+const match =
+  /^(\S+) (?:feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(?:\([a-z0-9][a-z0-9._/-]*\))?!?: \S.*$/u.exec(
+    subject,
+  );
+if (!match || !gitmoji.has(match[1].replace(/\uFE0F$/u, ""))) {
+  console.error(
+    "Expected gitmoji type(scope): description\nExample: 🐛 fix: reconcile interrupted Telegram downloads",
+  );
+  process.exit(1);
+}
