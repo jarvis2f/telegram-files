@@ -85,10 +85,16 @@ describe("interface language", () => {
         </>
       );
     }
-    render(<I18nProvider><Formats /></I18nProvider>);
+    render(
+      <I18nProvider>
+        <Formats />
+      </I18nProvider>,
+    );
     expect(screen.getByText("12.345,6")).toBeVisible();
     expect(screen.getByText("novembre")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Vai al mese successivo" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Vai al mese successivo" }),
+    );
     expect(screen.getByText("dicembre 2025")).toBeVisible();
   });
 

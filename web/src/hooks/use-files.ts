@@ -88,10 +88,7 @@ export function useFiles(
       return null;
     }
 
-    params.set(
-      "fromMessageId",
-      previousPageData.nextFromMessageId.toString(),
-    );
+    params.set("fromMessageId", previousPageData.nextFromMessageId.toString());
     if (filters.offline && previousPageData.files.length > 0) {
       const lastFile =
         previousPageData.files[previousPageData.files.length - 1];

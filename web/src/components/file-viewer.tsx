@@ -206,12 +206,8 @@ export default function FileViewer({
                   isPlayableVideo && "h-dvh w-dvw",
                 )}
                 style={{
-                  maxWidth: isPlayableVideo
-                    ? "100dvw"
-                    : "calc(100vw - 1.5rem)",
-                  maxHeight: isPlayableVideo
-                    ? "100dvh"
-                    : "calc(100vh - 8rem)",
+                  maxWidth: isPlayableVideo ? "100dvw" : "calc(100vw - 1.5rem)",
+                  maxHeight: isPlayableVideo ? "100dvh" : "calc(100vh - 8rem)",
                 }}
               >
                 <VisuallyHidden>

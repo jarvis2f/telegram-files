@@ -18,12 +18,17 @@ export interface AdminSession {
   absoluteExpiresAt: number;
 }
 
-type SessionStatus = "loading" | "bootstrap" | "unauthenticated" | "authenticated";
+type SessionStatus =
+  | "loading"
+  | "bootstrap"
+  | "unauthenticated"
+  | "authenticated";
 
 interface AdminSessionContextValue {
   status: SessionStatus;
   session: AdminSession | null;
   sessionExpired: boolean;
+  oidcEnabled: boolean;
   login: (username: string, password: string) => Promise<void>;
   bootstrap: (
     bootstrapToken: string,
@@ -41,14 +46,17 @@ const AdminSessionContext = createContext<AdminSessionContextValue | undefined>(
 export function AdminSessionProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<SessionStatus>("loading");
   const [session, setSession] = useState<AdminSession | null>(null);
+  const [oidcEnabled, setOidcEnabled] = useState(false);
   const [sessionExpired, setSessionExpired] = useState(false);
 
   const refresh = useCallback(async () => {
     setStatus("loading");
     try {
-      const bootstrapState = await request<{ required: boolean }>(
-        "/auth/bootstrap/status",
-      );
+      const bootstrapState = await request<{
+        required: boolean;
+        oidcEnabled?: boolean;
+      }>("/auth/bootstrap/status");
+      setOidcEnabled(bootstrapState.oidcEnabled === true);
       if (bootstrapState.required) {
         setSession(null);
         setStatus("bootstrap");
@@ -119,12 +127,22 @@ export function AdminSessionProvider({ children }: { children: ReactNode }) {
       status,
       session,
       sessionExpired,
+      oidcEnabled,
       login,
       bootstrap,
       logout,
       refresh,
     }),
-    [status, session, sessionExpired, login, bootstrap, logout, refresh],
+    [
+      status,
+      session,
+      sessionExpired,
+      oidcEnabled,
+      login,
+      bootstrap,
+      logout,
+      refresh,
+    ],
   );
 
   return (

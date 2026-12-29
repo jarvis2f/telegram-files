@@ -22,7 +22,9 @@ function FileSentDate({ unixSeconds }: { unixSeconds: number }) {
   const sentAt = formatFileDate(unixSeconds, locale);
 
   return (
-    <TooltipWrapper content={t("Message sent at {date}", { date: sentAt.full })}>
+    <TooltipWrapper
+      content={t("Message sent at {date}", { date: sentAt.full })}
+    >
       <div className="flex flex-col items-center text-xs leading-tight">
         <span>{sentAt.date}</span>
         <span className="text-muted-foreground">{sentAt.time}</span>
@@ -92,7 +94,9 @@ export default function FileRow({
     ),
     type: (
       <div className="flex flex-col items-center">
-        <span className="text-sm capitalize">{t(file.type.charAt(0).toUpperCase() + file.type.slice(1))}</span>
+        <span className="text-sm capitalize">
+          {t(file.type.charAt(0).toUpperCase() + file.type.slice(1))}
+        </span>
         {process.env.NODE_ENV === "development" && (
           <div className="flex flex-col items-center text-xs">
             <span className="text-xs">{file.id}</span>
@@ -134,7 +138,9 @@ export default function FileRow({
       <div className="flex w-full flex-1 items-center hover:bg-accent">
         <div className="w-[30px] text-center">
           <Checkbox
-            aria-label={t("Select file {name}", { name: file.fileName || file.caption || file.uniqueId })}
+            aria-label={t("Select file {name}", {
+              name: file.fileName || file.caption || file.uniqueId,
+            })}
             checked={checked}
             onMouseDown={(event) => {
               // Keep Shift+click from also selecting the text between rows.

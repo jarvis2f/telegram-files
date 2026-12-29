@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { getApiUrl } from "@/lib/api";
 import { useAdminSession } from "@/hooks/use-admin-session";
 import { DotmTriangle2 } from "@/components/ui/dotm-triangle-2";
 import ThemeToggleButton from "@/components/theme-toggle-button";
@@ -20,13 +21,27 @@ import { useI18n } from "@/hooks/use-i18n";
 
 export function AdminAuthGate({ children }: { children: ReactNode }) {
   const { t } = useI18n();
-  const { status, session, sessionExpired, login, bootstrap } =
+  const { status, session, sessionExpired, oidcEnabled, login, bootstrap } =
     useAdminSession();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [bootstrapToken, setBootstrapToken] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("oidc") !== "error") return;
+    setError(
+      "Single sign-on could not complete. Try again or use local sign in.",
+    );
+    url.searchParams.delete("oidc");
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${url.pathname}${url.search}${url.hash}`,
+    );
+  }, []);
 
   if (status === "loading") {
     return (
@@ -170,6 +185,15 @@ export function AdminAuthGate({ children }: { children: ReactNode }) {
                   : t("Sign in")}
             </Button>
           </form>
+          {!bootstrapMode && oidcEnabled && (
+            <div className="mt-4 border-t pt-4">
+              <Button className="w-full" variant="outline" asChild>
+                <a href={`${getApiUrl()}/auth/oidc/start`}>
+                  {t("Continue with single sign-on")}
+                </a>
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
     </main>

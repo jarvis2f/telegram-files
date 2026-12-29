@@ -49,7 +49,11 @@ interface ApiResponse {
   completedStats: CompletedStats[];
 }
 
-const formatChartDate = (dateStr: string, timeRange: TimeRange, locale: string): string => {
+const formatChartDate = (
+  dateStr: string,
+  timeRange: TimeRange,
+  locale: string,
+): string => {
   const date = new Date(dateStr);
 
   switch (timeRange) {
@@ -98,11 +102,15 @@ const TelegramStats: React.FC<TelegramStatsProps> = ({ telegramId }) => {
   );
 
   if (error) {
-    return <div className="p-4 text-red-500">{t("Failed to load statistics")}</div>;
+    return (
+      <div className="p-4 text-red-500">{t("Failed to load statistics")}</div>
+    );
   }
 
   if (isLoading || !data) {
-    return <div className="p-4 text-gray-500">{t("Loading statistics...")}</div>;
+    return (
+      <div className="p-4 text-gray-500">{t("Loading statistics...")}</div>
+    );
   }
 
   // Transform speed data for the chart
@@ -142,7 +150,9 @@ const TelegramStats: React.FC<TelegramStatsProps> = ({ telegramId }) => {
 
       <Card>
         <CardHeader>
-          <CardTitle className="px-1">{t("Download Speed Over Time")}</CardTitle>
+          <CardTitle className="px-1">
+            {t("Download Speed Over Time")}
+          </CardTitle>
         </CardHeader>
         <CardContent className="px-1">
           <div className="h-80">
@@ -164,7 +174,8 @@ const TelegramStats: React.FC<TelegramStatsProps> = ({ telegramId }) => {
                   />
                   <YAxis
                     tickFormatter={(value: number) =>
-                      prettyBytes(value, { locale,
+                      prettyBytes(value, {
+                        locale,
                         bits: settings?.speedUnits === "bits",
                       })
                     }
@@ -175,7 +186,8 @@ const TelegramStats: React.FC<TelegramStatsProps> = ({ telegramId }) => {
                   />
                   <Tooltip
                     formatter={(value: number) =>
-                      prettyBytes(value, { locale,
+                      prettyBytes(value, {
+                        locale,
                         bits: settings?.speedUnits === "bits",
                       })
                     }
@@ -229,7 +241,9 @@ const TelegramStats: React.FC<TelegramStatsProps> = ({ telegramId }) => {
 
       <Card>
         <CardHeader>
-          <CardTitle className="px-1">{t("Completed Downloads Over Time")}</CardTitle>
+          <CardTitle className="px-1">
+            {t("Completed Downloads Over Time")}
+          </CardTitle>
         </CardHeader>
         <CardContent className="px-1">
           <div className="h-80">

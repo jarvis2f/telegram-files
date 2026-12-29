@@ -42,8 +42,9 @@ export default function ParseLinkButton({ accountId }: ParseLinkButtonProps) {
       if (!match) {
         toast({
           title: t("Invalid link"),
-          description:
-            t("Please copy a valid Telegram link. Example: https://t.me/username"),
+          description: t(
+            "Please copy a valid Telegram link. Example: https://t.me/username",
+          ),
           variant: "error",
         });
         return;
@@ -98,7 +99,11 @@ export default function ParseLinkButton({ accountId }: ParseLinkButtonProps) {
           toggleParseLink={parseLink}
         />
       )}
-      <TooltipWrapper content={t("You can parse links from Telegram chats to get files directly.")}>
+      <TooltipWrapper
+        content={t(
+          "You can parse links from Telegram chats to get files directly.",
+        )}
+      >
         <Button className="mt-4" onClick={handleParseLink}>
           <WandSparkles className="mr-2 h-4 w-4" />
           {t("Parse Link")}
@@ -195,7 +200,9 @@ function MobileParseLinkDrawer({
           >
             {t("Submit")}
           </Button>
-          <DrawerClose render={<Button variant="outline">{t("Close")}</Button>} />
+          <DrawerClose
+            render={<Button variant="outline">{t("Close")}</Button>}
+          />
         </DrawerFooter>
       </DrawerContent>
     </Drawer>

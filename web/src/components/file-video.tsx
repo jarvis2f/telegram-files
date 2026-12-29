@@ -90,18 +90,18 @@ const VideoErrorFallback = ({
 }) => {
   const { t } = useI18n();
   return (
-  <div
-    className={cn(
-      "flex flex-col items-center justify-center rounded-lg border border-white/10 bg-zinc-950/90 p-6 text-center shadow-2xl ring-1 ring-white/10",
-      className,
-    )}
-  >
-    <div className="mb-3 rounded-full bg-white/10 p-3">
-      <VideoOff className="h-7 w-7 text-white/70" />
+    <div
+      className={cn(
+        "flex flex-col items-center justify-center rounded-lg border border-white/10 bg-zinc-950/90 p-6 text-center shadow-2xl ring-1 ring-white/10",
+        className,
+      )}
+    >
+      <div className="mb-3 rounded-full bg-white/10 p-3">
+        <VideoOff className="h-7 w-7 text-white/70" />
+      </div>
+      <p className="text-sm font-medium text-white">{t("Video unavailable")}</p>
+      <p className="mt-1 max-w-sm text-sm text-white/60">{t(message)}</p>
     </div>
-    <p className="text-sm font-medium text-white">{t("Video unavailable")}</p>
-    <p className="mt-1 max-w-sm text-sm text-white/60">{t(message)}</p>
-  </div>
   );
 };
 
@@ -307,7 +307,9 @@ const DesktopControls = ({
             variant="ghost"
             size="icon"
             className="rounded-full text-white hover:bg-white/20 hover:text-white [&_svg]:size-5"
-            aria-label={isFullscreen ? t("Exit fullscreen") : t("Enter fullscreen")}
+            aria-label={
+              isFullscreen ? t("Exit fullscreen") : t("Enter fullscreen")
+            }
             onClick={onFullscreenToggle}
           >
             {isFullscreen ? (
@@ -833,11 +835,16 @@ const FileVideo = ({
     return (
       <VideoErrorFallback
         className="h-dvh min-h-[240px] w-dvw rounded-none"
-        message={errorMessage === "Unsupported format ({format})"
-          ? BROWSER_LIMITED_FORMATS[mimeType]
-            ? t("Unsupported format ({format}) - {reason}", { format: mimeType, reason: t(BROWSER_LIMITED_FORMATS[mimeType]) })
-            : t("Unsupported format ({format})", { format: mimeType })
-          : t(errorMessage)}
+        message={
+          errorMessage === "Unsupported format ({format})"
+            ? BROWSER_LIMITED_FORMATS[mimeType]
+              ? t("Unsupported format ({format}) - {reason}", {
+                  format: mimeType,
+                  reason: t(BROWSER_LIMITED_FORMATS[mimeType]),
+                })
+              : t("Unsupported format ({format})", { format: mimeType })
+            : t(errorMessage)
+        }
       />
     );
   }

@@ -136,6 +136,48 @@ java -cp api/build/libs/telegram-files.jar telegram.files.Maintain admin reset-p
 java -cp api/build/libs/telegram-files.jar telegram.files.Maintain admin apply-reset owner
 ```
 
+### Optional OpenID Connect sign-in
+
+Complete local setup first. OIDC is off by default. It signs in **one existing
+administrator** by an exact issuer and subject match. It never creates users
+or matches email addresses. Local password login and recovery remain available
+if the provider is offline.
+
+1. Serve the web UI and API on one HTTPS origin. Register a confidential client
+   with the exact callback below, authorization code flow, PKCE S256 and
+   `client_secret_basic`. Use a signed ID token (RS256, PS256, ES256 or ES384)
+   with this client as its only audience. Discovery and all endpoints must
+   share the issuer's HTTPS origin.
+2. Get the issuer and the administrator's stable `sub` for this client from
+   your provider. Configure the Compose environment, replacing the examples.
+
+```dotenv
+HTTP_SECURE_COOKIES=true
+OIDC_ENABLED=true
+OIDC_ISSUER=https://id.example.org
+OIDC_CLIENT_ID=telegram-files
+OIDC_REDIRECT_URI=https://files.example.org/api/auth/oidc/callback
+OIDC_ADMIN_SUBJECT=replace-with-the-provider-subject
+OIDC_CLIENT_SECRET_FILE=/run/secrets/oidc
+```
+
+3. Mount the secret file read-only at that container path, or omit
+   `OIDC_CLIENT_SECRET_FILE` and inject `OIDC_CLIENT_SECRET` on the server.
+   Do not log callback query strings at the reverse proxy. Recreate the service
+   and test **Continue with single sign-on** in a separate browser.
+   Invalid configuration fails at startup. Set `OIDC_ENABLED=false` and
+   recreate the service to recover.
+
+Finish the latest attempt in the same browser and process within five minutes.
+Only the temporary transaction cookie uses SameSite=Lax. The normal session and
+CSRF cookies remain Strict. Logout ends the application session only.
+Disabling OIDC does not revoke existing sessions.
+
+Up to four provider operations can run concurrently in a dedicated worker pool.
+When it is full, retry sign-in or use the local password. Starting a new sign-in
+in another tab replaces the browser binding. A stale callback cannot consume
+the newer attempt.
+
 ---
 
 ## ⌨️ Development
@@ -208,34 +250,26 @@ docker build -t jarvis2f/telegram-files .
   feedback, or ask questions.
 - **🐛 [Report Issues](https://github.com/jarvis2f/telegram-files/issues)**: Submit bugs found or log feature requests
   for the `telegram-files` project.
-- **💡 [Submit Pull Requests](https://github.com/jarvis2f/telegram-files/blob/main/CONTRIBUTING.md)**: Review open PRs,
-  and submit your own PRs.
+- **💡 [Submit Pull Requests](AGENTS.md)**: People and agents follow the same development and verification rules.
 
 <details closed>
 <summary>Contributing Guidelines</summary>
 
-1. **Fork the Repository**: Start by forking the project repository to your github account.
-2. **Clone Locally**: Clone the forked repository to your local machine using a git client.
+1. Fork the repository and start from `dev` with JDK 25 and Node 22.
    ```sh
-   git clone https://github.com/jarvis2f/telegram-files
+   git clone https://github.com/YOUR-USERNAME/telegram-files.git
+   cd telegram-files
+   git switch -c fix-download origin/dev
+   git config --local core.hooksPath .githooks
+   (cd web && npm ci)
    ```
-3. **Create a New Branch**: Always work on a new branch, giving it a descriptive name.
+2. Make a focused change, run the [relevant tests](AGENTS.md#setup-and-verification) and stage the intended files.
    ```sh
-   git checkout -b new-feature-x
+   .githooks/pre-commit
+   git commit -m 'fix(download): 🐛 handle interrupted downloads'
+   git push -u origin fix-download
    ```
-4. **Make Your Changes**: Develop and test your changes locally.
-5. **Commit Your Changes**: Commit with a clear message describing your updates.
-   ```sh
-   git commit -m 'Implemented new feature x.'
-   ```
-6. **Push to github**: Push the changes to your forked repository.
-   ```sh
-   git push origin new-feature-x
-   ```
-7. **Submit a Pull Request**: Create a PR against the original project repository. Clearly describe the changes and
-   their motivations.
-8. **Review**: Once your PR is reviewed and approved, it will be merged into the main branch. Congratulations on your
-   contribution!
+3. Open a PR to `jarvis2f/telegram-files:dev` and complete the template. Maintainers release from the upstream `dev` branch to `main`.
 
 </details>
 

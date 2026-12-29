@@ -200,7 +200,8 @@ export function FileTable({
       return;
     }
     const index = files.findIndex(
-      (f) => f.id === currentViewFile.id || f.uniqueId === currentViewFile.uniqueId,
+      (f) =>
+        f.id === currentViewFile.id || f.uniqueId === currentViewFile.uniqueId,
     );
     if (index === -1) {
       setCurrentViewFile(undefined);
@@ -288,7 +289,9 @@ export function FileTable({
           ) : (
             <>
               <Badge variant="outline" className="flex h-full bg-accent">
-                {t(filters.type.charAt(0).toUpperCase() + filters.type.slice(1))}
+                {t(
+                  filters.type.charAt(0).toUpperCase() + filters.type.slice(1),
+                )}
               </Badge>
               <FileFilters
                 telegramId={accountId}
@@ -304,7 +307,10 @@ export function FileTable({
           <span className="text-sm text-muted-foreground">
             {totalCount === undefined
               ? t("Loaded {count}", { count: loadedCount })
-              : t("Loaded {count} / {total}", { count: loadedCount, total: totalCount })}
+              : t("Loaded {count} / {total}", {
+                  count: loadedCount,
+                  total: totalCount,
+                })}
           </span>
           <TableColumnFilter
             columns={columns}

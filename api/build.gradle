@@ -2,6 +2,7 @@ plugins {
     id 'java'
     id 'com.gradleup.shadow' version '9.6.1'
     id 'jacoco'
+    id 'checkstyle'
 }
 
 group = 'telegram.files'
@@ -38,6 +39,7 @@ dependencies {
     implementation "io.vertx:vertx-jdbc-client:$vertxVersion"
     implementation "io.vertx:vertx-sql-client-templates:$vertxVersion"
     implementation "io.vertx:vertx-health-check:$vertxVersion"
+    implementation "com.nimbusds:oauth2-oidc-sdk:11.39.1"
     implementation "io.vertx:vertx-pg-client:$vertxVersion"
     implementation "io.vertx:vertx-mysql-client:$vertxVersion"
     implementation 'org.xerial:sqlite-jdbc:3.47.1.0'
@@ -75,6 +77,8 @@ jacoco {
 }
 
 test {
+    inputs.property('oidcBrowserTest', System.getenv('OIDC_BROWSER_TEST') ?: '0')
+    if (System.getenv('OIDC_BROWSER_TEST') == '1') inputs.file('../web/scripts/oidc-browser.mjs')
     def envFile = file('../.env.test')
     if (envFile.exists()) {
         doFirst {
@@ -144,4 +148,21 @@ tasks.named('jar') {
                 'Git-Commit': gitCommit.get()
         )
     }
+}
+
+checkstyle {
+    toolVersion = '12.3.1'
+}
+
+tasks.withType(Checkstyle).configureEach {
+    exclude 'org/drinkless/tdlib/**'
+}
+
+// The hooks pass exact paths, including names containing glob characters.
+tasks.register('checkstyleChanged', Checkstyle) {
+    def manifest = providers.gradleProperty('checkstyleFiles')
+    source = files(manifest.map { path ->
+        new groovy.json.JsonSlurper().parse(file(path))
+    })
+    classpath = files()
 }

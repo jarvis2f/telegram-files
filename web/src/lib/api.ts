@@ -34,7 +34,8 @@ export function alignConfiguredLoopbackHost(
   browserUrl?: string,
 ): string {
   const currentUrl =
-    browserUrl ?? (typeof window === "undefined" ? undefined : window.location.href);
+    browserUrl ??
+    (typeof window === "undefined" ? undefined : window.location.href);
   if (!currentUrl) return configuredUrl;
 
   try {
@@ -48,7 +49,9 @@ export function alignConfiguredLoopbackHost(
 
     configured.hostname = current.hostname;
     const normalized = configured.toString();
-    return configuredUrl.endsWith("/") ? normalized : normalized.replace(/\/$/, "");
+    return configuredUrl.endsWith("/")
+      ? normalized
+      : normalized.replace(/\/$/, "");
   } catch {
     return configuredUrl;
   }

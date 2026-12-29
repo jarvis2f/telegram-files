@@ -156,7 +156,9 @@ function FileTime({ file }: FileExtraProps) {
         </TooltipTrigger>
         <TooltipContent>
           <div className="max-w-80 text-wrap rounded p-2">
-            {t("Message received at {date}", { date: formatDate(file.date * 1000, dateTimeOptions) })}
+            {t("Message received at {date}", {
+              date: formatDate(file.date * 1000, dateTimeOptions),
+            })}
           </div>
         </TooltipContent>
       </Tooltip>
@@ -168,14 +170,16 @@ function FileTime({ file }: FileExtraProps) {
               <span className="rounded px-1 text-sm hover:bg-gray-100 dark:hover:bg-gray-800">
                 {formatDistanceToNow(new Date(file.completionDate), {
                   addSuffix: true,
-                locale: dateLocale,
+                  locale: dateLocale,
                 })}
               </span>
             </p>
           </TooltipTrigger>
           <TooltipContent>
             <div className="max-w-80 text-wrap rounded p-2">
-              {t("File downloaded at {date}", { date: formatDate(file.completionDate, dateTimeOptions) })}
+              {t("File downloaded at {date}", {
+                date: formatDate(file.completionDate, dateTimeOptions),
+              })}
             </div>
           </TooltipContent>
         </Tooltip>
