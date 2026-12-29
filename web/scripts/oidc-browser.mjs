@@ -9,18 +9,25 @@ const transactionName = "__Host-tf_oidc";
 const browser = await chromium.launch();
 
 async function api(page, path, options = {}) {
-  return page.evaluate(async ({ path, options }) => {
-    const response = await fetch(`/api/auth/${path}`, options);
-    const body = response.status === 204 ? undefined : JSON.parse(await response.text());
-    return { status: response.status, body };
-  }, { path, options });
+  return page.evaluate(
+    async ({ path, options }) => {
+      const response = await fetch(`/api/auth/${path}`, options);
+      const body =
+        response.status === 204 ? undefined : JSON.parse(await response.text());
+      return { status: response.status, body };
+    },
+    { path, options },
+  );
 }
 
 async function localLogin(page) {
   const result = await api(page, "login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username: "owner", password: "correct horse battery staple" }),
+    body: JSON.stringify({
+      username: "owner",
+      password: "correct horse battery staple",
+    }),
   });
   assert.equal(result.status, 200);
   assert.equal(result.body.username, "owner");
@@ -71,14 +78,20 @@ try {
   const firstTab = await context.newPage();
   await firstTab.goto(base);
   assert.equal((await api(firstTab, "session")).status, 401);
-  assert.deepEqual((await api(firstTab, "bootstrap/status")).body, { required: false, oidcEnabled: true });
+  assert.deepEqual((await api(firstTab, "bootstrap/status")).body, {
+    required: false,
+    oidcEnabled: true,
+  });
   await localLogin(firstTab);
 
-  const getCookie = async (name) => (await context.cookies()).find((cookie) => cookie.name === name);
+  const getCookie = async (name) =>
+    (await context.cookies()).find((cookie) => cookie.name === name);
   const previousSession = await getCookie("tf_admin");
   const oldCallback = await startOidc(firstTab);
   const oldBinding = await getCookie(transactionName);
-  assert.ok(oldBinding?.httpOnly && oldBinding.secure && oldBinding.sameSite === "Lax");
+  assert.ok(
+    oldBinding?.httpOnly && oldBinding.secure && oldBinding.sameSite === "Lax",
+  );
 
   const secondTab = await context.newPage();
   const callback = await startOidc(secondTab);
@@ -91,8 +104,19 @@ try {
   assert.equal(await getCookie(transactionName), undefined);
   const session = await getCookie("tf_admin");
   const csrf = await getCookie("tf_csrf");
-  assert.ok(session?.httpOnly && session.secure && session.sameSite === "Strict" && session.path === "/");
-  assert.ok(csrf && !csrf.httpOnly && csrf.secure && csrf.sameSite === "Strict" && csrf.path === "/");
+  assert.ok(
+    session?.httpOnly &&
+      session.secure &&
+      session.sameSite === "Strict" &&
+      session.path === "/",
+  );
+  assert.ok(
+    csrf &&
+      !csrf.httpOnly &&
+      csrf.secure &&
+      csrf.sameSite === "Strict" &&
+      csrf.path === "/",
+  );
   assert.notEqual(session.value, previousSession.value);
   const visibleCookies = await secondTab.evaluate(() => document.cookie);
   assert.match(visibleCookies, /\btf_csrf=/);
@@ -108,7 +132,8 @@ try {
   assert.equal(missingCsrf.status, 403);
   assert.equal(missingCsrf.body.error.code, "CSRF_TOKEN_INVALID");
   const logout = await api(secondTab, "logout", {
-    method: "POST", headers: { "X-CSRF-Token": csrf.value },
+    method: "POST",
+    headers: { "X-CSRF-Token": csrf.value },
   });
   assert.equal(logout.status, 204);
   assert.equal((await api(secondTab, "session")).status, 401);

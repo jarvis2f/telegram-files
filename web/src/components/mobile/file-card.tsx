@@ -122,10 +122,7 @@ export function FileCard({
                   <div className="flex items-center gap-1">
                     <FileStatus file={file} className="justify-start" />
                     {file.loaded && (
-                      <FileTags
-                        file={file}
-                        onFileChange={onFileChange}
-                      />
+                      <FileTags file={file} onFileChange={onFileChange} />
                     )}
                   </div>
                 </div>

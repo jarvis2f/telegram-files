@@ -373,7 +373,12 @@ export function BatchFileTags({ files, onTagsUpdate }: BatchFileTagsProps) {
         className="z-[140] w-72 rounded-xl border border-white/15 bg-zinc-900/95 p-3 text-white shadow-2xl outline-none backdrop-blur-md focus:outline-none focus-visible:ring-0"
       >
         <div className="mb-2 text-xs text-white/70">
-          {t(files.length === 1 ? "Batch edit tags for {count} file" : "Batch edit tags for {count} files", { count: files.length })}
+          {t(
+            files.length === 1
+              ? "Batch edit tags for {count} file"
+              : "Batch edit tags for {count} files",
+            { count: files.length },
+          )}
         </div>
         {availableTags.length === 0 ? (
           <div className="py-2 text-center text-xs text-white/50">

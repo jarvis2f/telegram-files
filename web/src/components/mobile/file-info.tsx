@@ -46,8 +46,8 @@ export default function FileInfo({
   const { t, locale, dateLocale } = useI18n();
   const { downloadProgress } = useFileSpeed(file);
   return (
-    <div className="flex flex-col min-h-0 flex-1 overflow-hidden">
-      <div className="flex-1 min-h-0 overflow-y-auto space-y-2">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto">
         <DrawerHeader className="text-center">
           <div className="flex flex-col items-center justify-center gap-1">
             <FileImage file={file} className="" isGalleryLayout />
@@ -59,7 +59,7 @@ export default function FileInfo({
           {file.caption && (
             <SpoiledWrapper hasSensitiveContent={file.hasSensitiveContent}>
               <DrawerDescription
-                className="mx-auto mt-2 max-w-md text-start break-words"
+                className="mx-auto mt-2 max-w-md break-words text-start"
                 dangerouslySetInnerHTML={{
                   __html: file.caption.replaceAll("\n", "<br />"),
                 }}
@@ -149,7 +149,7 @@ export default function FileInfo({
                     <Badge variant="secondary" className="text-xs">
                       {formatDistanceToNow(new Date(file.startDate), {
                         addSuffix: true,
-                      locale: dateLocale,
+                        locale: dateLocale,
                       })}
                     </Badge>
                   </div>
@@ -164,7 +164,7 @@ export default function FileInfo({
                     <Badge variant="secondary" className="text-xs">
                       {formatDistanceToNow(new Date(file.completionDate), {
                         addSuffix: true,
-                      locale: dateLocale,
+                        locale: dateLocale,
                       })}
                     </Badge>
                   </div>

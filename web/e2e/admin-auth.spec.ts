@@ -33,7 +33,10 @@ async function installApi(
       return;
     }
     if (path === "/auth/bootstrap/status") {
-      await json(route, 200, { required: options.bootstrapRequired, oidcEnabled: options.oidcEnabled });
+      await json(route, 200, {
+        required: options.bootstrapRequired,
+        oidcEnabled: options.oidcEnabled,
+      });
       return;
     }
     if (path === "/auth/session") {
@@ -88,7 +91,9 @@ test("keeps private UI unmounted until login and sends CSRF on logout", async ({
   await expect(
     page.getByText("Administrator sign in", { exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole("link", { name: "Continue with single sign-on" })).toHaveCount(0);
+  await expect(
+    page.getByRole("link", { name: "Continue with single sign-on" }),
+  ).toHaveCount(0);
   await expect(
     page.getByRole("heading", { name: "No Accounts Found" }),
   ).toHaveCount(0);
@@ -122,7 +127,9 @@ test("supports the local-network first-administrator bootstrap flow", async ({
   await expect(
     page.getByText("Create the first administrator", { exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: /Switch to .* mode/ })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /Switch to .* mode/ }),
+  ).toBeVisible();
   await page.getByLabel("One-time bootstrap code").fill("local-bootstrap-code");
   await page.getByLabel("Username").fill("admin");
   await page.getByLabel("Password").fill("correct-horse-battery-staple");
@@ -199,18 +206,26 @@ for (const configured of [false, true]) {
     await page.getByLabel("Username").fill("admin");
     await page.getByLabel("Password").fill("correct-horse-battery-staple");
     await page.getByRole("button", { name: "Sign in" }).click();
-    await expect(page.getByRole("heading", {
-      name: configured ? "Example" : "No Accounts Found",
-    })).toBeVisible();
+    await expect(
+      page.getByRole("heading", {
+        name: configured ? "Example" : "No Accounts Found",
+      }),
+    ).toBeVisible();
     const light = page.getByRole("button", { name: "Switch to light mode" });
     await expect(light).toBeInViewport();
     await light.press("Space");
     await expect(page.locator("html")).toHaveClass(/light/);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
   });
 }
 
-test("provider failure returns to a working local sign-in", async ({ page }) => {
+test("provider failure returns to a working local sign-in", async ({
+  page,
+}) => {
   await installApi(page, { bootstrapRequired: false, oidcEnabled: true });
   await page.route("http://localhost:8080/auth/oidc/start", (route) =>
     route.fulfill({
@@ -219,11 +234,17 @@ test("provider failure returns to a working local sign-in", async ({ page }) => 
     }),
   );
   await page.goto("/");
-  await page.getByRole("link", { name: "Continue with single sign-on" }).click();
-  await expect(page.getByText("Single sign-on could not complete", { exact: false })).toBeVisible();
+  await page
+    .getByRole("link", { name: "Continue with single sign-on" })
+    .click();
+  await expect(
+    page.getByText("Single sign-on could not complete", { exact: false }),
+  ).toBeVisible();
   await expect(page).toHaveURL("http://localhost:3000/");
   await page.getByLabel("Username").fill("admin");
   await page.getByLabel("Password").fill("correct-horse-battery-staple");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { name: "No Accounts Found" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "No Accounts Found" }),
+  ).toBeVisible();
 });

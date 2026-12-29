@@ -17,7 +17,9 @@ export default function AccountPage() {
               <TelegramIcon className="size-6" />
             </Link>
 
-            <h3 className="text-lg font-semibold">{t("Telegram Files Manager")}</h3>
+            <h3 className="text-lg font-semibold">
+              {t("Telegram Files Manager")}
+            </h3>
 
             <ThemeToggleButton />
           </div>

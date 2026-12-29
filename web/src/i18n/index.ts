@@ -40,7 +40,9 @@ export function translate(
   values?: TranslationValues,
 ): string {
   const catalog = catalogs[locale];
-  const template = Object.hasOwn(catalog, message) ? catalog[message]! : message;
+  const template = Object.hasOwn(catalog, message)
+    ? catalog[message]!
+    : message;
   if (!values) return template;
   return template.replace(/\{(\w+)\}/g, (placeholder, key: string) =>
     Object.hasOwn(values, key) ? String(values[key]) : placeholder,

@@ -161,7 +161,11 @@ const DateFilter = ({ dateType, dateRange, onChange }: DateFilterProps) => {
   const getDisplayText = () => {
     if (!dateRange?.[0] && !dateRange?.[1]) return t("Select date range");
     if (dateRange[0] && dateRange[1]) {
-      const options = { year: "numeric", month: "short", day: "2-digit" } as const;
+      const options = {
+        year: "numeric",
+        month: "short",
+        day: "2-digit",
+      } as const;
       return `${formatDate(new Date(dateRange[0]), options)} - ${formatDate(new Date(dateRange[1]), options)}`;
     }
     return t("Date range selected");
@@ -257,8 +261,19 @@ const PRESETS: {
   { label: "All", unit: "GB", range: [0, 4] },
   { label: "< 10 MB", unit: "MB", range: [0, 10] },
   { label: "10-100 MB", unit: "MB", range: [10, 100] },
-  { label: "100 MB-2 GB", unit: "MB", range: [100, 2000], description: "Standard limit" },
-  { label: "2 GB-4 GB", unit: "GB", range: [2, 4], isPremium: true, description: "Premium only" },
+  {
+    label: "100 MB-2 GB",
+    unit: "MB",
+    range: [100, 2000],
+    description: "Standard limit",
+  },
+  {
+    label: "2 GB-4 GB",
+    unit: "GB",
+    range: [2, 4],
+    isPremium: true,
+    description: "Premium only",
+  },
 ];
 
 const SizeFilter = ({ sizeRange, sizeUnit, onChange }: SizeFilterProps) => {
@@ -402,12 +417,14 @@ const SizeFilter = ({ sizeRange, sizeUnit, onChange }: SizeFilterProps) => {
   return (
     <div className="space-y-2">
       <div
-        className="flex items-center justify-between cursor-pointer select-none py-1"
+        className="flex cursor-pointer select-none items-center justify-between py-1"
         onClick={() => setIsExpanded((prev) => !prev)}
       >
-        <Label className="cursor-pointer font-medium">{t("File Size Range")}</Label>
+        <Label className="cursor-pointer font-medium">
+          {t("File Size Range")}
+        </Label>
         <div className="flex items-center gap-1.5">
-          <span className="text-xs text-muted-foreground font-normal">
+          <span className="text-xs font-normal text-muted-foreground">
             {localRange[0]} - {localRange[1]} {localUnit}
           </span>
           <Button
@@ -415,7 +432,11 @@ const SizeFilter = ({ sizeRange, sizeUnit, onChange }: SizeFilterProps) => {
             variant="ghost"
             size="sm"
             className="h-6 w-6 p-0 text-muted-foreground hover:text-foreground"
-            aria-label={isExpanded ? t("Collapse file size filter") : t("Expand file size filter")}
+            aria-label={
+              isExpanded
+                ? t("Collapse file size filter")
+                : t("Expand file size filter")
+            }
             onClick={(e) => {
               e.stopPropagation();
               setIsExpanded((prev) => !prev);
@@ -479,7 +500,7 @@ const SizeFilter = ({ sizeRange, sizeUnit, onChange }: SizeFilterProps) => {
                   size="sm"
                   className={cn(
                     "h-7 px-2.5 text-xs font-normal transition-all",
-                    active && "font-medium shadow-xs",
+                    active && "shadow-xs font-medium",
                     p.isPremium &&
                       !active &&
                       "border-amber-500/40 text-amber-600 hover:bg-amber-500/10 dark:text-amber-400",
@@ -497,7 +518,9 @@ const SizeFilter = ({ sizeRange, sizeUnit, onChange }: SizeFilterProps) => {
 
           <div className="flex items-center gap-2 text-xs">
             <div className="flex-1 space-y-1">
-              <span className="text-[11px] text-muted-foreground">{t("Min ({unit})", { unit: localUnit })}</span>
+              <span className="text-[11px] text-muted-foreground">
+                {t("Min ({unit})", { unit: localUnit })}
+              </span>
               <Input
                 type="number"
                 min={0}
@@ -511,7 +534,9 @@ const SizeFilter = ({ sizeRange, sizeUnit, onChange }: SizeFilterProps) => {
             </div>
             <span className="mt-4 text-muted-foreground">-</span>
             <div className="flex-1 space-y-1">
-              <span className="text-[11px] text-muted-foreground">{t("Max ({unit})", { unit: localUnit })}</span>
+              <span className="text-[11px] text-muted-foreground">
+                {t("Max ({unit})", { unit: localUnit })}
+              </span>
               <Input
                 type="number"
                 min={0}
@@ -542,10 +567,14 @@ const SizeFilter = ({ sizeRange, sizeUnit, onChange }: SizeFilterProps) => {
             />
           </div>
 
-          <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-0.5">
+          <div className="flex items-center justify-between pt-0.5 text-[11px] text-muted-foreground">
             <div className="flex items-center gap-1.5">
               <span>
-                {t("Range: {min} - {max} {unit}", { min: localRange[0], max: localRange[1], unit: localUnit })}
+                {t("Range: {min} - {max} {unit}", {
+                  min: localRange[0],
+                  max: localRange[1],
+                  unit: localUnit,
+                })}
               </span>
             </div>
             <div className="flex items-center gap-1.5">
@@ -553,7 +582,8 @@ const SizeFilter = ({ sizeRange, sizeUnit, onChange }: SizeFilterProps) => {
                 variant="outline"
                 className="cursor-pointer border-blue-500/30 text-[10px] text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/40"
                 onClick={() => {
-                  if (localUnit === "GB") handleSliderChange([localRange[0], 2]);
+                  if (localUnit === "GB")
+                    handleSliderChange([localRange[0], 2]);
                   else if (localUnit === "MB")
                     handleSliderChange([localRange[0], 2000]);
                   else handleUnitChange("GB");
@@ -565,7 +595,8 @@ const SizeFilter = ({ sizeRange, sizeUnit, onChange }: SizeFilterProps) => {
                 variant="outline"
                 className="cursor-pointer border-amber-500/30 text-[10px] text-amber-600 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-950/40"
                 onClick={() => {
-                  if (localUnit === "GB") handleSliderChange([localRange[0], 4]);
+                  if (localUnit === "GB")
+                    handleSliderChange([localRange[0], 4]);
                   else if (localUnit === "MB")
                     handleSliderChange([localRange[0], 4000]);
                   else handleUnitChange("GB");
@@ -626,7 +657,9 @@ const SortFilter = ({ sort, order, onChange }: SortFilterProps) => {
           onClick={() =>
             onChange(currentSort, currentOrder === "asc" ? "desc" : "asc")
           }
-          aria-label={currentOrder === "asc" ? t("Sort descending") : t("Sort ascending")}
+          aria-label={
+            currentOrder === "asc" ? t("Sort descending") : t("Sort ascending")
+          }
           className={cn("h-9 w-9")}
         >
           {currentOrder === "asc" ? (
@@ -818,7 +851,9 @@ export default function FileFilters({
         once: true,
       });
       setTimeout(() => {
-        window.removeEventListener("click", preventGhostClick, { capture: true });
+        window.removeEventListener("click", preventGhostClick, {
+          capture: true,
+        });
       }, 350);
     }
     setTimeout(() => {
@@ -846,11 +881,12 @@ export default function FileFilters({
           <Button
             variant="outline"
             className={cn(
-              "relative gap-2 touch-none select-none",
+              "relative touch-none select-none gap-2",
               isMobile
                 ? cn(
                     "fixed z-40 size-11 rounded-full shadow-lg transition-transform active:scale-95",
-                    isDraggingBtn && "scale-110 shadow-2xl ring-4 ring-primary/40",
+                    isDraggingBtn &&
+                      "scale-110 shadow-2xl ring-4 ring-primary/40",
                     !btnPos &&
                       "bottom-[max(1rem,env(safe-area-inset-bottom))] right-4",
                   )
@@ -917,7 +953,9 @@ export default function FileFilters({
             </div>
           </DrawerTitle>
           <DrawerDescription className="mb-3">
-            {t("Default search by Telegram Client, you can choose offline to search by local database.")}
+            {t(
+              "Default search by Telegram Client, you can choose offline to search by local database.",
+            )}
           </DrawerDescription>
 
           <div className="space-y-4 p-0.5">
@@ -925,7 +963,9 @@ export default function FileFilters({
               <div className="rounded-xl border bg-card p-3 shadow-sm">
                 <div className="mb-2 flex items-center justify-between gap-3">
                   <div>
-                    <Label className="text-sm font-semibold">{t("Layout")}</Label>
+                    <Label className="text-sm font-semibold">
+                      {t("Layout")}
+                    </Label>
                     <p className="text-xs text-muted-foreground">
                       {t("Switch how files are shown in the list.")}
                     </p>
@@ -941,12 +981,16 @@ export default function FileFilters({
                     {layout === "detailed" ? (
                       <>
                         <List className="h-4 w-4" />
-                        <span className="text-xs font-medium">{t("Detailed")}</span>
+                        <span className="text-xs font-medium">
+                          {t("Detailed")}
+                        </span>
                       </>
                     ) : (
                       <>
                         <GalleryHorizontal className="h-4 w-4" />
-                        <span className="text-xs font-medium">{t("Gallery")}</span>
+                        <span className="text-xs font-medium">
+                          {t("Gallery")}
+                        </span>
                       </>
                     )}
                   </Toggle>

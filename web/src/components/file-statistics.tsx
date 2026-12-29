@@ -176,7 +176,9 @@ const FileStatistics: React.FC<FileStatisticsProps> = ({ telegramId }) => {
             opacityPeak={0.95}
             ariaLabel={t("Loading statistics")}
           />
-          <span className="text-sm font-medium">{t("Loading statistics...")}</span>
+          <span className="text-sm font-medium">
+            {t("Loading statistics...")}
+          </span>
         </CardContent>
       </Card>
     );
@@ -223,7 +225,8 @@ const FileStatistics: React.FC<FileStatisticsProps> = ({ telegramId }) => {
     {
       label: "Average",
       value:
-        prettyBytes(data.speedStats.avgSpeed, { locale,
+        prettyBytes(data.speedStats.avgSpeed, {
+          locale,
           bits: settings?.speedUnits === "bits",
         }) + "/s",
       icon: PauseCircle,
@@ -231,7 +234,8 @@ const FileStatistics: React.FC<FileStatisticsProps> = ({ telegramId }) => {
     {
       label: "Maximum",
       value:
-        prettyBytes(data.speedStats.maxSpeed, { locale,
+        prettyBytes(data.speedStats.maxSpeed, {
+          locale,
           bits: settings?.speedUnits === "bits",
         }) + "/s",
       icon: ArrowUp,
@@ -239,7 +243,8 @@ const FileStatistics: React.FC<FileStatisticsProps> = ({ telegramId }) => {
     {
       label: "Median",
       value:
-        prettyBytes(data.speedStats.medianSpeed, { locale,
+        prettyBytes(data.speedStats.medianSpeed, {
+          locale,
           bits: settings?.speedUnits === "bits",
         }) + "/s",
       icon: LineChart,
@@ -247,7 +252,8 @@ const FileStatistics: React.FC<FileStatisticsProps> = ({ telegramId }) => {
     {
       label: "Minimum",
       value:
-        prettyBytes(data.speedStats.minSpeed, { locale,
+        prettyBytes(data.speedStats.minSpeed, {
+          locale,
           bits: settings?.speedUnits === "bits",
         }) + "/s",
       icon: ArrowDown,
@@ -354,12 +360,12 @@ const FileStatistics: React.FC<FileStatisticsProps> = ({ telegramId }) => {
           <SectionTitle
             icon={Network}
             title={t("Network Statistics")}
-            description={
-              t("Since {time}", { time: formatDistanceToNow(
+            description={t("Since {time}", {
+              time: formatDistanceToNow(
                 new Date(data.networkStatistics.sinceDate * 1000),
                 { addSuffix: true, locale: dateLocale },
-              ) })
-            }
+              ),
+            })}
           />
           <CardContent className="flex flex-col gap-3 p-4 pt-0">
             <div className="rounded-md border bg-card p-4 shadow-sm">
@@ -388,13 +394,17 @@ const FileStatistics: React.FC<FileStatisticsProps> = ({ telegramId }) => {
                   </span>
                 </div>
                 <Badge variant="secondary" className="font-mono">
-                  {prettyBytes(data.networkStatistics.receivedBytes, { locale })}
+                  {prettyBytes(data.networkStatistics.receivedBytes, {
+                    locale,
+                  })}
                 </Badge>
               </div>
             </div>
             <div className="flex items-center justify-between gap-3 pt-1">
               <p className="text-sm text-muted-foreground">
-                {t("Traffic counters can be reset without changing file history.")}
+                {t(
+                  "Traffic counters can be reset without changing file history.",
+                )}
               </p>
               <Button
                 variant="outline"

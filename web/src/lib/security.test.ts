@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { browserWriteHeaders, isSessionTerminal, requiresCsrf } from "./security";
+import {
+  browserWriteHeaders,
+  isSessionTerminal,
+  requiresCsrf,
+} from "./security";
 
 describe("browser security boundary", () => {
   it("requires CSRF only for unsafe methods", () => {

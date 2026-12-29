@@ -245,7 +245,7 @@ export default function FileControl({
         </TooltipWrapper>
         {deleteConfirmOpen ? (
           <div
-            className="flex items-center gap-1 animate-in fade-in zoom-in-95 duration-150"
+            className="flex items-center gap-1 duration-150 animate-in fade-in zoom-in-95"
             onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
@@ -315,7 +315,7 @@ export default function FileControl({
             return (
               <div
                 key="delete-confirm-inline"
-                className="flex items-center gap-1 animate-in fade-in zoom-in-95 duration-150"
+                className="flex items-center gap-1 duration-150 animate-in fade-in zoom-in-95"
                 onClick={(event) => {
                   event.preventDefault();
                   event.stopPropagation();
@@ -443,7 +443,9 @@ export function MobileFileControl({ file }: { file: TelegramFile }) {
           ) : (
             <Download />
           )}
-          <span>{file.downloadStatus === "error" ? t("Retry") : t("Download")}</span>
+          <span>
+            {file.downloadStatus === "error" ? t("Retry") : t("Download")}
+          </span>
         </Button>
       )}
       {isActive && (
@@ -482,10 +484,10 @@ export function MobileFileControl({ file }: { file: TelegramFile }) {
           </Button>
         </>
       )}
-      {file.downloadStatus === "completed" && (
-        confirmingDelete ? (
+      {file.downloadStatus === "completed" &&
+        (confirmingDelete ? (
           <div
-            className="flex flex-1 items-center gap-2 animate-in fade-in zoom-in-95 duration-150"
+            className="flex flex-1 items-center gap-2 duration-150 animate-in fade-in zoom-in-95"
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
@@ -544,10 +546,7 @@ export function MobileFileControl({ file }: { file: TelegramFile }) {
             {removing ? <LoaderCircle className="animate-spin" /> : <Trash2 />}
             <span>{t("Remove local file")}</span>
           </Button>
-        )
-      )}
+        ))}
     </div>
   );
 }
-
-

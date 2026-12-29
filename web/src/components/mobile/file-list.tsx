@@ -101,7 +101,8 @@ export default function FileList({ accountId, chatId, link }: FileListProps) {
       return;
     }
     const index = files.findIndex(
-      (f) => f.id === currentViewFile.id || f.uniqueId === currentViewFile.uniqueId,
+      (f) =>
+        f.id === currentViewFile.id || f.uniqueId === currentViewFile.uniqueId,
     );
     if (index === -1) {
       // 只有在drawer关闭时才清除currentViewFile，避免下载完成时意外关闭
@@ -195,7 +196,9 @@ export default function FileList({ accountId, chatId, link }: FileListProps) {
                       ariaLabel={t("Loading more files")}
                     />
                   ) : (
-                    <p className="text-muted-foreground">{t("No more files")}</p>
+                    <p className="text-muted-foreground">
+                      {t("No more files")}
+                    </p>
                   )}
                 </div>
               );
@@ -219,7 +222,9 @@ export default function FileList({ accountId, chatId, link }: FileListProps) {
                   setIsDrawerOpen(true);
                 }}
                 onFileChange={(updatedFile) => {
-                  void updateField(updatedFile.uniqueId, { tags: updatedFile.tags });
+                  void updateField(updatedFile.uniqueId, {
+                    tags: updatedFile.tags,
+                  });
                 }}
                 layout={layout}
                 {...useFilesProps}

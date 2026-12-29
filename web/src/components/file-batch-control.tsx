@@ -57,8 +57,7 @@ export default function FileBatchControl({
   ).length;
   const cancelDownloadCounts = selectedFileObjects.filter(
     (file) =>
-      file.downloadStatus === "downloading" ||
-      file.downloadStatus === "paused",
+      file.downloadStatus === "downloading" || file.downloadStatus === "paused",
   ).length;
   const deletableCounts = selectedFileObjects.filter(
     (file) => file.downloadStatus === "completed",
@@ -69,7 +68,9 @@ export default function FileBatchControl({
     {
       url: "/files/start-download-multiple",
       label: "Download",
-      tooltip: t("Download {count} selected files", { count: downloadableCounts }),
+      tooltip: t("Download {count} selected files", {
+        count: downloadableCounts,
+      }),
       icon: <Download className="mr-2 h-4 w-4" />,
       filter: (file: TelegramFile) => file.downloadStatus === "idle",
       validCount: downloadableCounts,
@@ -78,7 +79,9 @@ export default function FileBatchControl({
     {
       url: "/files/toggle-pause-download-multiple",
       label: "Continue",
-      tooltip: t("Continue {count} paused downloads", { count: continuableCounts }),
+      tooltip: t("Continue {count} paused downloads", {
+        count: continuableCounts,
+      }),
       className: "bg-green-500 hover:bg-green-600 text-white",
       icon: <StepForward className="mr-2 h-4 w-4" />,
       filter: (file: TelegramFile) => file.downloadStatus === "paused",
@@ -100,7 +103,9 @@ export default function FileBatchControl({
     {
       url: "/files/cancel-download-multiple",
       label: "Cancel",
-      tooltip: t("Cancel {count} active downloads", { count: cancelDownloadCounts }),
+      tooltip: t("Cancel {count} active downloads", {
+        count: cancelDownloadCounts,
+      }),
       className: "bg-red-500 hover:bg-red-600 text-white",
       icon: <SquareX className="mr-2 h-4 w-4" />,
       filter: (file: TelegramFile) =>
@@ -141,7 +146,12 @@ export default function FileBatchControl({
       {selectedFiles.size > 0 && (
         <div className="flex flex-col rounded-lg bg-muted/50 p-4 transition-all duration-300 animate-in slide-in-from-bottom-2 md:flex-row md:items-center md:justify-between">
           <span className="mb-3 text-sm font-medium md:mb-0">
-            {t(selectedFiles.size === 1 ? "{count} file selected" : "{count} files selected", { count: selectedFiles.size })}
+            {t(
+              selectedFiles.size === 1
+                ? "{count} file selected"
+                : "{count} files selected",
+              { count: selectedFiles.size },
+            )}
           </span>
           <div className="flex flex-wrap gap-2">
             {loadedFiles.length > 0 && (
@@ -238,7 +248,9 @@ function ControlButton({
         setSelectedFiles(new Set());
         toast({
           title: t("{action} action completed", { action: t(label) }),
-          description: t("Successfully processed {count} files.", { count: validFiles.length }),
+          description: t("Successfully processed {count} files.", {
+            count: validFiles.length,
+          }),
           variant: "success",
         });
       },
@@ -325,7 +337,9 @@ function ControlButton({
 
           <div className="pb-6 pt-2">
             <p className="mb-3 text-center text-sm text-muted-foreground">
-              {t("Are you sure you want to {action} the selected files?", { action: t(label.toLowerCase()) })}
+              {t("Are you sure you want to {action} the selected files?", {
+                action: t(label.toLowerCase()),
+              })}
             </p>
 
             <div className="mt-4 flex flex-col gap-3">
@@ -344,10 +358,17 @@ function ControlButton({
                     </div>
                     <div>
                       <p className="text-sm font-medium">
-                        {t(validCount === 1 ? "{count} file will be processed" : "{count} files will be processed", { count: validCount })}
+                        {t(
+                          validCount === 1
+                            ? "{count} file will be processed"
+                            : "{count} files will be processed",
+                          { count: validCount },
+                        )}
                       </p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
-                        {t("These files are in the correct state for this operation")}
+                        {t(
+                          "These files are in the correct state for this operation",
+                        )}
                       </p>
                     </div>
                   </div>
@@ -369,10 +390,17 @@ function ControlButton({
                     </div>
                     <div>
                       <p className="text-sm font-medium">
-                        {t(invalidCount === 1 ? "{count} file cannot be processed" : "{count} files cannot be processed", { count: invalidCount })}
+                        {t(
+                          invalidCount === 1
+                            ? "{count} file cannot be processed"
+                            : "{count} files cannot be processed",
+                          { count: invalidCount },
+                        )}
                       </p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
-                        {t("These files are in an incompatible state for this operation")}
+                        {t(
+                          "These files are in an incompatible state for this operation",
+                        )}
                       </p>
                     </div>
                   </div>

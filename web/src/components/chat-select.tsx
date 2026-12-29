@@ -89,7 +89,9 @@ export default function ChatSelect({ disabled }: { disabled: boolean }) {
             className="h-10 shrink-0 rounded-none border-r px-3"
             pressed={archived}
             onPressedChange={setArchived}
-            aria-label={archived ? t("Show main chats") : t("Show archived chats")}
+            aria-label={
+              archived ? t("Show main chats") : t("Show archived chats")
+            }
           >
             {archived ? <Archive /> : <List />}
           </Toggle>
@@ -166,7 +168,10 @@ export default function ChatSelect({ disabled }: { disabled: boolean }) {
                     {(chat.name ?? "").length > 0 ? chat.name : chat.id}
                   </span>
                   <span className="text-xs text-muted-foreground">
-                    {t("{type} • {count} unread", { type: t(chat.type), count: chat.unreadCount ?? 0 })}
+                    {t("{type} • {count} unread", {
+                      type: t(chat.type),
+                      count: chat.unreadCount ?? 0,
+                    })}
                   </span>
                 </div>
               </div>
