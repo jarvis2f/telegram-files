@@ -1,9 +1,13 @@
 #!/usr/bin/env node
 const { readFileSync } = require("node:fs");
-const [subject] = readFileSync(process.argv[2], "utf8").split(/\r?\n/);
+const isPrTitle = process.argv[2] === "--pr-title";
+const subject = isPrTitle
+  ? process.argv[3] ?? ""
+  : readFileSync(process.argv[2], "utf8").split(/\r?\n/)[0];
 
 // Preserve Git's generated merge and revert subjects.
 if (
+  !isPrTitle &&
   /^(Merge (branch |remote-tracking branch |pull request |tag |commit )|Revert ".+"$)/.test(
     subject,
   )

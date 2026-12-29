@@ -3,30 +3,90 @@ name: CI
 on:
   workflow_dispatch:
   push:
-    branches: [ "dev", "main" ]
-    paths:
-      - 'api/**'
-      - 'web/**'
-      - '.github/workflows/ci.yml'
-      - '.env.example'
-      - 'Dockerfile'
-      - 'entrypoint.sh'
-      - 'nginx.conf.template'
-      - 'VERSION'
+    branches: [dev, main]
   pull_request:
-    branches: [ "main", "dev" ]
-    paths:
-      - 'api/**'
-      - 'web/**'
-      - '.github/workflows/ci.yml'
-      - '.env.example'
-      - 'Dockerfile'
-      - 'entrypoint.sh'
-      - 'nginx.conf.template'
-      - 'VERSION'
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  validate:
+    name: PR policy and lint
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.changes.outputs.build }}
+    steps:
+      - name: Validate PR target
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          if [[ "$GITHUB_BASE_REF" == dev ]]; then
+            exit 0
+          fi
+          if [[ "$GITHUB_BASE_REF" == main && "$GITHUB_HEAD_REF" == dev && "$HEAD_REPO" == "$GITHUB_REPOSITORY" ]]; then
+            exit 0
+          fi
+          echo "::error::Target dev. Only this repository's dev branch can release to main."
+          exit 1
+
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Validate PR title
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: node .githooks/commit-msg --pr-title "$PR_TITLE"
+
+      - name: Determine check scope
+        id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$BASE" == 0000000000000000000000000000000000000000 ]]; then
+            BASE=$(git hash-object -w -t tree /dev/null)
+          fi
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          # Only skip the builds for documentation and PR/issue templates.
+          git diff --name-only --no-renames -z "$BASE" HEAD > "$RUNNER_TEMP/paths"
+          build=false
+          while IFS= read -r -d '' file; do
+            case "$file" in
+              *.md|docs/*|.github/ISSUE_TEMPLATE/*) continue ;;
+              *) build=true; break ;;
+            esac
+          done < "$RUNNER_TEMP/paths"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v5
+        if: steps.changes.outputs.build == 'true'
+        with:
+          java-version: '25'
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v5
+        if: steps.changes.outputs.build == 'true'
+      - run: npm ci --ignore-scripts
+        if: steps.changes.outputs.build == 'true'
+        working-directory: web
+      - name: Check changed files
+        if: steps.changes.outputs.build == 'true'
+        env:
+          BASE: ${{ steps.changes.outputs.base }}
+        run: node scripts/lint-changed.mjs "$BASE"
+
   build:
+    needs: validate
+    if: needs.validate.outputs.build == 'true'
     env:
       OIDC_BROWSER_TEST: '1'
     runs-on: 'ubuntu-24.04'
@@ -110,6 +170,8 @@ jobs:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   web:
+    needs: validate
+    if: needs.validate.outputs.build == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -129,8 +191,28 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
-#      - run: npm audit --omit=dev --audit-level=high
       - run: npm run check
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
       - run: npm run build
+
+  gate:
+    name: ${{ github.event_name == 'pull_request' && 'CI gate' || 'CI summary' }}
+    if: always()
+    needs: [validate, build, web]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every expected job to succeed
+        env:
+          VALIDATE: ${{ needs.validate.result }}
+          BUILD_REQUIRED: ${{ needs.validate.outputs.build }}
+          API: ${{ needs.build.result }}
+          WEB: ${{ needs.web.result }}
+        run: |
+          echo "Validation=$VALIDATE build_required=$BUILD_REQUIRED API=$API Web=$WEB"
+          [[ "$VALIDATE" == success ]] || exit 1
+          case "$BUILD_REQUIRED" in
+            true)  [[ "$API" == success && "$WEB" == success ]] ;;
+            false) [[ "$API" == skipped && "$WEB" == skipped ]] ;;
+            *) exit 1 ;;
+          esac

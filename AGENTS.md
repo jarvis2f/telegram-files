@@ -29,7 +29,7 @@ git config --local core.hooksPath .githooks
 
 - Stage the intended files and run `.githooks/pre-commit`. To check the index against a branch point, run `node scripts/lint-changed.mjs "$(git merge-base origin/dev HEAD)"`. Both commands use the index, including partial staging. They leave unstaged edits alone.
 - Checkstyle checks changed Java files and both source sets when its rules or Gradle build change. Run `(cd api && ./gradlew checkstyleMain checkstyleTest)` for a full scan.
-- The hook checks changed Web files with ESLint and Prettier and runs project-wide TypeScript checks for Web changes, including deletions. Fix only affected files with `(cd web && npx prettier --write src/path/to/file.ts)`. `npm run format:check` is a broader audit and may flag historical files.
+- The hook checks changed Web files with ESLint and Prettier and runs project-wide TypeScript checks for Web changes, including deletions. Fix only affected files with `(cd web && npx prettier --write src/path/to/file.ts)`. `npm run format:check` checks the full Web source tree. Check JSON separately with `npx prettier --check "**/*.json"` in `web/`.
 - For API behavior run `(cd api && ./gradlew test)` or `(cd api && ./gradlew build)`. Native tests need compatible TDLib libraries and a local `.env.test` as shown in `.github/workflows/ci.yml`.
 - For Web behavior run `(cd web && npm run check)` for ESLint, types, Vitest and preview tests. Check browser changes with `(cd web && npx playwright install chromium && npm run test:e2e)`. Use `web/.env.example` for the export settings and run `(cd web && npm run build)`.
 - Report commands run, failures and any checks skipped with reasons.
@@ -40,8 +40,8 @@ Use `gitmoji type(scope): description`, for example `🐛 fix: reconcile interru
 
 Branch from `dev` and target `dev` for contributions. Only maintainers release from this repository's `dev` to `main`. A fork branch named `dev` does not qualify. Complete the PR template and use the same subject format for squash titles.
 
-## Maintainer setup for merge enforcement
+## Required CI check
 
-1. Publish `.github/workflows/lint.yml` and let **Lint and PR target** run successfully on a PR to `dev`. Verify that open PRs also report it before requiring it.
-2. In GitHub **Settings → Rules → Rulesets**, create or update an active branch ruleset targeting `dev` and `main`. Enable **Require a pull request before merging** and **Require status checks to pass**. Add **Lint and PR target** with GitHub Actions as the source. Review bypass permissions before saving. See [GitHub ruleset options](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets).
-3. Verify a feature PR to `main` fails and cannot merge. Retarget it to `dev` and verify the check reruns. The workflow checks PR merge results against the target and pushes to `dev` against the previous tip. Only the first release uses the commit introducing the lint workflow as its baseline to avoid reformatting older changes. Later releases compare against `main`. Existing build and test jobs remain separate.
+- Every PR must pass **CI gate** in `.github/workflows/ci.yml`. Opening, reopening, editing or updating a PR reruns the checks. The title follows the commit format, including release titles such as `🔖 chore(release): publish version 1.2.3`. Git-generated merge and revert exceptions apply only to local commits. Check a title with `node .githooks/commit-msg --pr-title "🐛 fix: handle interrupted downloads"`.
+- Documentation-only changes (Markdown, `docs/` and issue templates) still check the title and target. Other changes also require changed-file lint and successful API and Web jobs. A failed, cancelled or unexpectedly skipped job blocks the gate.
+- Maintainers should require PRs and only **CI gate** from GitHub Actions on `dev` and `main` in **Settings → Rules → Rulesets**. Do not require the individual build jobs. A push reports **CI summary** separately. For older PRs missing the gate, update the branch or edit the PR to trigger the new workflow. Resolve merge conflicts before retrying.

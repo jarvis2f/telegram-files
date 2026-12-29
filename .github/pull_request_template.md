@@ -1,5 +1,5 @@
 <!-- People and agents follow the same rules in AGENTS.md.
-Use a title such as "fix(download): 🐛 handle interrupted downloads". -->
+Use a title such as "🐛 fix: reconcile interrupted Telegram downloads". -->
 
 ## What changed and why
 
@@ -16,6 +16,6 @@ Use a title such as "fix(download): 🐛 handle interrupted downloads". -->
 ## Checklist
 
 - [ ] This PR targets `dev`, or it is a maintainer release from this repository's `dev` to `main`.
-- [ ] The title and commits follow Conventional Commits with a Gitmoji after the colon.
+- [ ] The title and commits start with a Gitmoji followed by a Conventional Commit subject.
 - [ ] I checked the intended changes with `.githooks/pre-commit` or the branch comparison in `AGENTS.md` and avoided unrelated formatting.
 - [ ] I added or updated tests and documentation where needed and checked for secrets and local data.
