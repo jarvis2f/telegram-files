@@ -1,5 +1,7 @@
 package telegram.files;
 
+import io.vertx.core.Future;
+import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
 import io.vertx.junit5.VertxExtension;
 import io.vertx.junit5.VertxTestContext;
@@ -17,9 +19,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @ExtendWith(VertxExtension.class)
@@ -35,6 +40,8 @@ public class StalledDownloadTest {
 
     private final Set<Long> deletedMessages = new HashSet<>();
 
+    private boolean removalFails = false;
+
     private final ScriptedTelegramGateway gateway = new ScriptedTelegramGateway(this::respond);
 
     private TelegramVerticle telegram;
@@ -46,7 +53,7 @@ public class StalledDownloadTest {
         telegram.initializeTelegramGateway();
         telegram.client = gateway;
         telegram.authorized = true;
-        gateway.emit(new TdApi.UpdateConnectionState(new TdApi.ConnectionStateReady()));
+        connect();
         vertx.deployVerticle(new DataVerticle()).onComplete(testContext.succeedingThenComplete());
     }
 
@@ -106,7 +113,7 @@ public class StalledDownloadTest {
     @DisplayName("Time without a connection does not count as stalled")
     void timeWithoutConnectionIsNotStalled() {
         createDownload(101);
-        gateway.emit(new TdApi.UpdateConnectionState(new TdApi.ConnectionStateConnecting()));
+        disconnect();
 
         reconcile(5 * FIVE_MINUTES);
 
@@ -125,7 +132,6 @@ public class StalledDownloadTest {
         assertEquals(0, restarts(101));
         assertTrue(isRemovedFromDownloads(101));
 
-        files.get(101).local.isDownloadingActive = false;
         gateway.emit(updateFile(files.get(101)));
         reconcile(1);
         assertEquals(FileRecord.DownloadStatus.error, downloadStatus(101));
@@ -152,8 +158,182 @@ public class StalledDownloadTest {
         assertFalse(isRemovedFromDownloads(103));
     }
 
+    @Test
+    @DisplayName("A download paused during its recovery is not restarted")
+    void downloadPausedDuringRecoveryIsNotRestarted() {
+        createDownload(101);
+
+        recoverAfter(() -> MessyUtils.await(telegram.togglePauseDownload(101, true)));
+
+        assertEquals(0, restarts(101));
+        assertFalse(files.get(101).local.isDownloadingActive);
+    }
+
+    @Test
+    @DisplayName("A download cancelled during its recovery is not restarted")
+    void downloadCancelledDuringRecoveryIsNotRestarted() {
+        createDownload(101);
+
+        recoverAfter(() -> MessyUtils.await(telegram.cancelDownload(101)));
+
+        assertEquals(0, restarts(101));
+        assertNull(MessyUtils.await(DataVerticle.fileRepository.getByUniqueId("file-101")));
+    }
+
+    @Test
+    @DisplayName("A download completed during its recovery is not restarted")
+    void downloadCompletedDuringRecoveryIsNotRestarted() {
+        createDownload(101);
+
+        recoverAfter(() -> complete(101));
+
+        assertEquals(0, restarts(101));
+        assertTrue(eventually(() -> downloadStatus(101) == FileRecord.DownloadStatus.completed));
+    }
+
+    @Test
+    @DisplayName("A download cancelled and started again during its recovery is not restarted twice")
+    void downloadStartedAgainDuringRecoveryIsNotRestartedTwice() {
+        createDownload(101);
+
+        recoverAfter(() -> {
+            MessyUtils.await(telegram.cancelDownload(101));
+            MessyUtils.await(telegram.startDownload(CHAT_ID, 101L, 101));
+        });
+
+        assertEquals(1, restarts(101));
+    }
+
+    @Test
+    @DisplayName("A connection lost during a recovery postpones the restart")
+    void connectionLostDuringRecoveryPostponesTheRestart() {
+        createDownload(101);
+
+        recoverAfter(this::disconnect);
+        reconcile(FIVE_MINUTES);
+        assertEquals(0, restarts(101));
+
+        connect();
+        reconcile(1);
+        assertEquals(1, restarts(101));
+    }
+
+    @Test
+    @DisplayName("Stalled downloads are not restarted while disconnected")
+    void stalledDownloadsAreNotRestartedWhileDisconnected() {
+        createDownload(101);
+        createDownload(102);
+        reconcile(FIVE_MINUTES + 1);
+        assertEquals(1, restarts(101) + restarts(102));
+
+        disconnect();
+        reconcile(FIVE_MINUTES);
+        assertEquals(1, restarts(101) + restarts(102));
+
+        connect();
+        reconcile(1);
+        assertEquals(2, restarts(101) + restarts(102));
+    }
+
+    @Test
+    @DisplayName("Overlapping reconciliations restart a stalled download once")
+    void overlappingReconciliationsRestartOnce() {
+        createDownload(101);
+
+        recoverAfter(() -> reconcile(2 * FIVE_MINUTES));
+
+        assertEquals(1, restarts(101));
+    }
+
+    @Test
+    @DisplayName("A stalled download keeps its slot until TDLib removes it")
+    void stalledDownloadKeepsItsSlotUntilTdlibRemovesIt() {
+        createDownload(101);
+        removalFails = true;
+
+        reconcile(4 * FIVE_MINUTES + 1);
+        assertEquals(3, restarts(101));
+        assertTrue(isRemovedFromDownloads(101));
+        assertEquals(FileRecord.DownloadStatus.downloading, downloadStatus(101));
+
+        removalFails = false;
+        reconcile(1);
+        assertFalse(files.get(101).local.isDownloadingActive);
+        assertEquals(FileRecord.DownloadStatus.idle, downloadStatus(101));
+    }
+
+    @Test
+    @DisplayName("A late update does not reopen a released download")
+    void lateUpdateDoesNotReopenAReleasedDownload() {
+        createDownload(101);
+        createDownload(102);
+        deletedMessages.add(101L);
+        reconcile(FIVE_MINUTES + 2);
+        assertEquals(FileRecord.DownloadStatus.error, downloadStatus(101));
+
+        files.get(101).local.isDownloadingActive = true;
+        gateway.emit(updateFile(files.get(101)));
+        complete(102);
+        assertTrue(eventually(() -> downloadStatus(102) == FileRecord.DownloadStatus.completed));
+        assertEquals(FileRecord.DownloadStatus.error, downloadStatus(101));
+
+        files.get(101).local.isDownloadingActive = false;
+        deletedMessages.clear();
+        MessyUtils.await(telegram.startDownload(CHAT_ID, 101L, 101));
+        gateway.emit(updateFile(files.get(101)));
+        assertTrue(eventually(() -> downloadStatus(101) == FileRecord.DownloadStatus.downloading));
+    }
+
+    private void recoverAfter(Runnable interruption) {
+        reconcile(FIVE_MINUTES);
+        Promise<Void> messageLookup = gateway.delayNext(TdApi.GetMessage.class);
+        Future<Void> recovery = telegram.reconcileDownloadStatuses();
+        assertTrue(eventually(() -> gateway.requests().stream().anyMatch(TdApi.GetMessage.class::isInstance)));
+
+        interruption.run();
+        messageLookup.complete();
+
+        MessyUtils.await(recovery);
+    }
+
+    private void complete(int id) {
+        TdApi.LocalFile local = files.get(id).local;
+        local.path = "/tmp/file-" + id;
+        local.isDownloadingActive = false;
+        local.isDownloadingCompleted = true;
+        gateway.emit(updateFile(files.get(id)));
+    }
+
+    private void connect() {
+        gateway.emit(new TdApi.UpdateConnectionState(new TdApi.ConnectionStateReady()));
+    }
+
+    private void disconnect() {
+        gateway.emit(new TdApi.UpdateConnectionState(new TdApi.ConnectionStateConnecting()));
+    }
+
+    private TdApi.Object setActive(int id, boolean active) {
+        files.get(id).local.isDownloadingActive = active;
+        return new TdApi.Ok();
+    }
+
+    private static boolean eventually(BooleanSupplier condition) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!condition.getAsBoolean()) {
+            if (System.nanoTime() > deadline) {
+                return false;
+            }
+            Thread.onSpinWait();
+        }
+        return true;
+    }
+
     private TdApi.Object respond(TdApi.Function<?> request) {
         return switch (request) {
+            case TdApi.AddFileToDownloads add -> setActive(add.fileId, true);
+            case TdApi.ToggleDownloadIsPaused toggle -> setActive(toggle.fileId, !toggle.isPaused);
+            case TdApi.RemoveFileFromDownloads _ when removalFails -> new TdApi.Error(500, "Request aborted");
+            case TdApi.RemoveFileFromDownloads remove -> setActive(remove.fileId, false);
             case TdApi.GetFile getFile -> files.get(getFile.fileId);
             case TdApi.GetMessage getMessage when deletedMessages.contains(getMessage.messageId) ->
                     new TdApi.Error(404, "Not Found");
