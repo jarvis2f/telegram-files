@@ -5,6 +5,7 @@ import io.vertx.core.Vertx;
 import io.vertx.core.WorkerExecutor;
 import io.vertx.core.http.Cookie;
 import io.vertx.core.http.CookieSameSite;
+import io.vertx.core.json.JsonObject;
 import io.vertx.ext.web.Router;
 import io.vertx.ext.web.RoutingContext;
 import telegram.files.Config;
@@ -28,7 +29,14 @@ public final class OidcRoutes {
 
     OidcRoutes(OidcClient client) { this.client = client; }
 
-    public boolean enabled() { return client != null; }
+    private boolean enabled() { return client != null; }
+
+    public JsonObject bootstrapStatus(boolean required) {
+        boolean available = enabled() && !required;
+        var status = JsonObject.of("required", required, "oidcEnabled", available);
+        if (available && client.providerName() != null) status.put("oidcProviderName", client.providerName());
+        return status;
+    }
 
     public void register(Router router, Vertx vertx, Predicate<RoutingContext> allow,
                          AdminAuthService service, BiConsumer<RoutingContext, IssuedSession> cookies) {

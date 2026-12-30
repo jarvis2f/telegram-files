@@ -21,8 +21,15 @@ import { useI18n } from "@/hooks/use-i18n";
 
 export function AdminAuthGate({ children }: { children: ReactNode }) {
   const { t } = useI18n();
-  const { status, session, sessionExpired, oidcEnabled, login, bootstrap } =
-    useAdminSession();
+  const {
+    status,
+    session,
+    sessionExpired,
+    oidcEnabled,
+    oidcProviderName,
+    login,
+    bootstrap,
+  } = useAdminSession();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [bootstrapToken, setBootstrapToken] = useState("");
@@ -187,9 +194,17 @@ export function AdminAuthGate({ children }: { children: ReactNode }) {
           </form>
           {!bootstrapMode && oidcEnabled && (
             <div className="mt-4 border-t pt-4">
-              <Button className="w-full" variant="outline" asChild>
+              <Button
+                className="h-auto min-h-9 w-full whitespace-normal text-center [overflow-wrap:anywhere]"
+                variant="outline"
+                asChild
+              >
                 <a href={`${getApiUrl()}/auth/oidc/start`}>
-                  {t("Continue with single sign-on")}
+                  {oidcProviderName
+                    ? t("Continue with {provider}", {
+                        provider: oidcProviderName,
+                      })
+                    : t("Continue with single sign-on")}
                 </a>
               </Button>
             </div>

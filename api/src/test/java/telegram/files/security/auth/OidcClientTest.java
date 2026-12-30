@@ -88,6 +88,33 @@ class OidcClientTest {
         throw new AssertionError("Missing " + name);
     }
 
+    @Test
+    void exposesOnlyTheOptionalLabelWhenSignInIsAvailable() {
+        var env = new java.util.HashMap<>(ENV);
+        var generic = JsonObject.of("required", false, "oidcEnabled", true);
+        assertEquals(generic, new OidcRoutes(client).bootstrapStatus(false));
+        env.put("OIDC_PROVIDER_NAME", "   ");
+        assertNull(OidcSettings.from(env, true).providerName());
+        env.put("OIDC_PROVIDER_NAME", "  Pocket ID  ");
+        var routes = new OidcRoutes(new OidcClient(OidcSettings.from(env, true)));
+        assertEquals(generic.copy().put("oidcProviderName", "Pocket ID"), routes.bootstrapStatus(false));
+        assertEquals(JsonObject.of("required", true, "oidcEnabled", false), routes.bootstrapStatus(true));
+        assertEquals(JsonObject.of("required", false, "oidcEnabled", false), new OidcRoutes(null).bootstrapStatus(false));
+    }
+
+    @Test
+    void validatesThePublicLabelBeforeTrimmingAndCountsUnicodeCodePoints() {
+        var env = new java.util.HashMap<>(ENV);
+        String limit = "🔑".repeat(64);
+        env.put("OIDC_PROVIDER_NAME", " " + limit + " ");
+        assertEquals(limit, OidcSettings.from(env, true).providerName());
+        for (String invalid : java.util.List.of(limit + "x", "id\n", "\tname", "a\u007fb", "a\u2028b")) {
+            env.put("OIDC_PROVIDER_NAME", invalid);
+            var error = assertThrows(IllegalArgumentException.class, () -> OidcSettings.from(env, true));
+            assertFalse(error.getMessage().contains(invalid));
+        }
+    }
+
     @Test void disabledAndInvalidSettings() {
         assertNull(OidcSettings.from(Map.of(), false));
         assertThrows(IllegalArgumentException.class, () -> OidcSettings.from(ENV, false));
@@ -354,7 +381,9 @@ class OidcClientTest {
                     .toCompletionStage().toCompletableFuture().get(15, TimeUnit.SECONDS);
 
             var discoveryRequests = new AtomicInteger();
-            var provider = new OidcClient(OidcSettings.from(ENV, true), Clock.systemUTC(), request -> {
+            var env = new java.util.HashMap<>(ENV);
+            env.put("OIDC_PROVIDER_NAME", " Pocket ID ");
+            var provider = new OidcClient(OidcSettings.from(env, true), Clock.systemUTC(), request -> {
                 if (request.uri().getPath().equals("/.well-known/openid-configuration")
                         && discoveryRequests.incrementAndGet() > 2) {
                     throw new java.io.IOException("Synthetic provider outage");

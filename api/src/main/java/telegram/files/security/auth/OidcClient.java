@@ -49,6 +49,8 @@ final class OidcClient {
         @Override public String toString() { return "Attempt[redacted]"; }
     }
 
+    String providerName() { return settings.providerName(); }
+
     OidcClient(OidcSettings settings) {
         this(settings, Clock.systemUTC(), transport());
     }

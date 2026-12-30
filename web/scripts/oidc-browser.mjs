@@ -81,6 +81,7 @@ try {
   assert.deepEqual((await api(firstTab, "bootstrap/status")).body, {
     required: false,
     oidcEnabled: true,
+    oidcProviderName: "Pocket ID",
   });
   await localLogin(firstTab);
 

@@ -154,6 +154,7 @@ if the provider is offline.
 ```dotenv
 HTTP_SECURE_COOKIES=true
 OIDC_ENABLED=true
+OIDC_PROVIDER_NAME=Pocket ID  # optional public label
 OIDC_ISSUER=https://id.example.org
 OIDC_CLIENT_ID=telegram-files
 OIDC_REDIRECT_URI=https://files.example.org/api/auth/oidc/callback
@@ -165,6 +166,11 @@ OIDC_CLIENT_SECRET_FILE=/run/secrets/oidc
    `OIDC_CLIENT_SECRET_FILE` and inject `OIDC_CLIENT_SECRET` on the server.
    Do not log callback query strings at the reverse proxy. Recreate the service
    and test **Continue with single sign-on** in a separate browser.
+   Set `OIDC_PROVIDER_NAME` to show **Continue with Pocket ID** or another
+   public provider name. Leave it blank for the generic label. The server trims
+   surrounding spaces and rejects control characters, line separators and names
+   longer than 64 Unicode code points. This label does not affect authentication.
+
    Invalid configuration fails at startup. Set `OIDC_ENABLED=false` and
    recreate the service to recover.
 

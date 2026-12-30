@@ -26,6 +26,46 @@ describe("AdminAuthGate", () => {
 
   afterEach(cleanup);
 
+  it.each([
+    [true, " Pocket ID ", "Continue with Pocket ID"],
+    [true, "<img src=x> & $&", "Continue with <img src=x> & $&"],
+    [true, undefined, "Continue with single sign-on"],
+    [true, "  ", "Continue with single sign-on"],
+    [false, "Pocket ID", null],
+  ] as const)(
+    "renders the optional SSO label as text (%s, %s)",
+    async (oidcEnabled, oidcProviderName, label) => {
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn<typeof fetch>()
+          .mockResolvedValueOnce(
+            jsonResponse(200, {
+              required: false,
+              oidcEnabled,
+              oidcProviderName,
+            }),
+          )
+          .mockResolvedValueOnce(
+            jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }),
+          ),
+      );
+      render(
+        <AdminSessionProvider>
+          <AdminAuthGate>Private</AdminAuthGate>
+        </AdminSessionProvider>,
+      );
+      await screen.findByText("Administrator sign in");
+      if (label === null) {
+        expect(screen.queryByRole("link")).not.toBeInTheDocument();
+        return;
+      }
+      const link = screen.getByRole("link", { name: label });
+      expect(link.getAttribute("href")).toMatch(/\/auth\/oidc\/start$/);
+      expect(link.childElementCount).toBe(0);
+    },
+  );
+
   it("keeps private UI locked until login succeeds", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
@@ -152,11 +192,13 @@ describe("AdminAuthGate", () => {
   it("shows the Telegram Files logo during administrator bootstrap", async () => {
     vi.stubGlobal(
       "fetch",
-      vi
-        .fn<typeof fetch>()
-        .mockResolvedValueOnce(
-          jsonResponse(200, { required: true, oidcEnabled: true }),
-        ),
+      vi.fn<typeof fetch>().mockResolvedValueOnce(
+        jsonResponse(200, {
+          required: true,
+          oidcEnabled: true,
+          oidcProviderName: "Pocket ID",
+        }),
+      ),
     );
 
     render(
@@ -170,6 +212,7 @@ describe("AdminAuthGate", () => {
     expect(
       await screen.findByText("Create the first administrator"),
     ).toBeVisible();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("link", { name: "Continue with single sign-on" }),
     ).toBeNull();
