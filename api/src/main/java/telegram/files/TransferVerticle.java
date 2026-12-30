@@ -147,21 +147,8 @@ public class TransferVerticle extends AbstractVerticle {
             return;
         }
 
-        SettingAutoRecords.Automation automation = null;
-        if (fileRecord.threadChatId() != 0 && fileRecord.messageThreadId() != 0 && fileRecord.threadChatId() == fileRecord.chatId()) {
-            // thread message file,try to get the main message
-            FileRecord mainFileRecord = Future.await(DataVerticle.fileRepository.getMainFileByThread(
-                    fileRecord.telegramId(),
-                    fileRecord.threadChatId(),
-                    fileRecord.messageThreadId()));
-            if (mainFileRecord != null) {
-                automation = autoRecords.getItem(mainFileRecord.telegramId(), mainFileRecord.chatId());
-            }
-        } else {
-            automation = autoRecords.getItem(fileRecord.telegramId(), fileRecord.chatId());
-        }
-
-        if (automation == null || !automation.transfer.enabled || getTransfer(automation) == null) {
+        SettingAutoRecords.Automation automation = Future.await(AutomationsHolder.INSTANCE.getTransferAutomation(fileRecord));
+        if (automation == null || getTransfer(automation) == null) {
             return;
         }
 

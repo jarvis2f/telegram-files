@@ -583,7 +583,8 @@ public class FileRepositoryImpl extends AbstractSqlRepository implements FileRep
     }
 
     @Override
-    public Future<JsonObject> updateDownloadStatus(int fileId,
+    public Future<JsonObject> updateDownloadStatus(long telegramId,
+                                                   int fileId,
                                                    String uniqueId,
                                                    String localPath,
                                                    FileRecord.DownloadStatus downloadStatus,
@@ -604,13 +605,14 @@ public class FileRepositoryImpl extends AbstractSqlRepository implements FileRep
 
                     return SqlTemplate
                             .forUpdate(sqlClient, """
-                                    UPDATE file_record SET id = #{fileId},
+                                    UPDATE file_record SET id = CASE WHEN telegram_id = #{telegramId} THEN #{fileId} ELSE id END,
                                                            local_path = #{localPath},
                                                            download_status = #{downloadStatus},
                                                            completion_date = #{completionDate}
                                     WHERE unique_id = #{uniqueId}
                                     """)
-                            .execute(MapUtil.ofEntries(MapUtil.entry("fileId", fileId),
+                            .execute(MapUtil.ofEntries(MapUtil.entry("telegramId", telegramId),
+                                    MapUtil.entry("fileId", fileId),
                                     MapUtil.entry("uniqueId", uniqueId),
                                     MapUtil.entry("localPath", pathUpdated ? localPath : record.localPath()),
                                     MapUtil.entry("downloadStatus", downloadStatusUpdated ? downloadStatus.name() : record.downloadStatus()),
@@ -708,25 +710,58 @@ public class FileRepositoryImpl extends AbstractSqlRepository implements FileRep
     }
 
     @Override
-    public Future<Void> updateFileId(int fileId, String uniqueId) {
+    public Future<Void> updateFileId(long telegramId, int fileId, String uniqueId) {
         if (fileId <= 0 || StrUtil.isBlank(uniqueId)) {
             return Future.succeededFuture();
         }
         return this.getByUniqueId(uniqueId)
                 .compose(record -> {
-                    if (record == null || record.id() == fileId) {
+                    if (record == null || record.telegramId() != telegramId || record.id() == fileId) {
                         return Future.succeededFuture();
                     }
                     return SqlTemplate
                             .forUpdate(sqlClient, """
-                                    UPDATE file_record SET id = #{fileId} WHERE unique_id = #{uniqueId}
+                                    UPDATE file_record SET id = #{fileId} WHERE unique_id = #{uniqueId} AND telegram_id = #{telegramId}
                                     """)
-                            .execute(Map.of("fileId", fileId, "uniqueId", uniqueId))
+                            .execute(Map.of("telegramId", telegramId, "fileId", fileId, "uniqueId", uniqueId))
                             .onFailure(err ->
                                     log.error("Failed to update file record: %s".formatted(err.getMessage()))
                             )
                             .mapEmpty();
                 });
+    }
+
+    @Override
+    public Future<Boolean> updateSource(FileRecord expected, FileRecord source) {
+        Map<String, Object> params = new HashMap<>(FileRecord.toMap(source));
+        params.put("expected_telegram_id", expected.telegramId());
+        params.put("expected_chat_id", expected.chatId());
+        params.put("expected_message_id", expected.messageId());
+        params.put("expected_transfer_status", expected.transferStatus());
+        return SqlTemplate
+                .forUpdate(sqlClient, """
+                        UPDATE file_record SET id = #{id},
+                                               telegram_id = #{telegram_id},
+                                               chat_id = #{chat_id},
+                                               message_id = #{message_id},
+                                               media_album_id = #{media_album_id},
+                                               date = #{date},
+                                               has_sensitive_content = #{has_sensitive_content},
+                                               caption = #{caption},
+                                               thread_chat_id = #{thread_chat_id},
+                                               message_thread_id = #{message_thread_id},
+                                               reaction_count = #{reaction_count}
+                        WHERE unique_id = #{unique_id}
+                          AND telegram_id = #{expected_telegram_id}
+                          AND chat_id = #{expected_chat_id}
+                          AND message_id = #{expected_message_id}
+                          AND transfer_status = #{expected_transfer_status}
+                        """)
+                .execute(params)
+                .compose(result -> result.rowCount() > 0
+                        ? this.syncAlbumData(source).map(true)
+                        : Future.succeededFuture(false))
+                .onFailure(err -> log.error("Failed to update file record source: %s".formatted(err.getMessage())));
     }
 
     @Override

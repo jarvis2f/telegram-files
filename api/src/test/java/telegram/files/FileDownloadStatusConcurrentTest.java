@@ -54,7 +54,7 @@ public class FileDownloadStatusConcurrentTest {
         String updateLocalPath = "local_path_" + Thread.currentThread().threadId();
         Long completionDate = System.currentTimeMillis();
 
-        Future<JsonObject> future = DataVerticle.fileRepository.updateDownloadStatus(newFileId, fileRecord.uniqueId(), updateLocalPath, FileRecord.DownloadStatus.downloading, completionDate);
+        Future<JsonObject> future = DataVerticle.fileRepository.updateDownloadStatus(fileRecord.telegramId(), newFileId, fileRecord.uniqueId(), updateLocalPath, FileRecord.DownloadStatus.downloading, completionDate);
         MessyUtils.await(future);
 
         Future<FileRecord> finalRecordFuture = DataVerticle.fileRepository.getByPrimaryKey(newFileId, fileRecord.uniqueId());
@@ -81,7 +81,8 @@ public class FileDownloadStatusConcurrentTest {
                 System.out.println("Thread start update: " + Thread.currentThread().getName() + ", localPath: " + updateLocalPath + ", completionDate: " + completionDate);
 
                 try {
-                    DataVerticle.fileRepository.updateDownloadStatus(newFileId,
+                    DataVerticle.fileRepository.updateDownloadStatus(fileRecord.telegramId(),
+                                    newFileId,
                                     fileRecord.uniqueId(),
                                     updateLocalPath,
                                     FileRecord.DownloadStatus.downloading,
@@ -139,6 +140,7 @@ public class FileDownloadStatusConcurrentTest {
                     classpath,
                     "-Djava.library.path=" + System.getenv("TDLIB_PATH"),
                     "telegram.files.UpdateFileDownloadProcess",
+                    String.valueOf(fileRecord.telegramId()),
                     String.valueOf(newFileId),
                     "unique_id",
                     localPath,
