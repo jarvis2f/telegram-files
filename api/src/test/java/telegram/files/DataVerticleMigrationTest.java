@@ -16,6 +16,7 @@ import io.vertx.sqlclient.PoolOptions;
 import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.SqlClient;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.DisabledIf;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -186,6 +187,18 @@ public class DataVerticleMigrationTest {
     })
     @DisplayName("Test migration from 0.4.2 stops while the unique index is wrong and completes after a restart")
     void testMigrationStopsWithoutUniqueIndex(String wrongIndex, Vertx vertx) {
+        assertUpgradeWaitsForUniqueIndex(wrongIndex, vertx);
+    }
+
+    @Test
+    @DisabledIf("telegram.files.Config#isMysql")
+    @DisplayName("Test migration from 0.4.2 stops while the unique index is partial and completes after a restart")
+    void testMigrationStopsWithPartialUniqueIndex(Vertx vertx) {
+        assertUpgradeWaitsForUniqueIndex(
+                "UNIQUE INDEX uk_file_unique_id ON file_record (unique_id) WHERE transfer_status = 'completed'", vertx);
+    }
+
+    private void assertUpgradeWaitsForUniqueIndex(String wrongIndex, Vertx vertx) {
         create042Database(vertx, DUPLICATE_FILES, "CREATE " + wrongIndex);
 
         assertUpgradeFails(vertx);

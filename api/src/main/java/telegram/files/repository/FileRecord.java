@@ -105,13 +105,14 @@ public record FileRecord(int id, //file id will change
             SELECT a.attname AS name FROM pg_index i
             JOIN pg_class c ON c.oid = i.indexrelid
             JOIN pg_attribute a ON a.attrelid = i.indexrelid
-            WHERE i.indrelid = 'file_record'::regclass AND c.relname = '%s' AND i.indisunique AND i.indisvalid
+            WHERE i.indrelid = 'file_record'::regclass AND c.relname = '%s'
+              AND i.indisunique AND i.indisvalid AND i.indpred IS NULL
             """.formatted(UNIQUE_ID_INDEX) : Config.isMysql() ? """
             SELECT column_name AS name FROM information_schema.statistics
             WHERE table_schema = DATABASE() AND table_name = 'file_record' AND index_name = '%s' AND non_unique = 0
             """.formatted(UNIQUE_ID_INDEX) : """
             SELECT c.name AS name FROM pragma_index_list('file_record') i JOIN pragma_index_info(i.name) c
-            WHERE i.name = '%s' AND i."unique" = 1
+            WHERE i.name = '%s' AND i."unique" = 1 AND i.partial = 0
             """.formatted(UNIQUE_ID_INDEX);
 
     private static final String DELETE_DUPLICATES = """
@@ -198,7 +199,7 @@ public record FileRecord(int id, //file id will change
                                     .compose(_ -> isUniqueIdIndexed(connection))
                                     .compose(isCreated -> isCreated
                                             ? Future.succeededFuture()
-                                            : Future.failedFuture("%s is not a unique index on unique_id".formatted(UNIQUE_ID_INDEX)))
+                                            : Future.failedFuture("%s does not enforce a unique unique_id for every record".formatted(UNIQUE_ID_INDEX)))
                     ))
                     .compose(_ -> Definition.executeOnce(pool, DROP_OLD_UNIQUE_ID_INDEX));
         }
