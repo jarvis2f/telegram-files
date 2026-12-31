@@ -1,11 +1,14 @@
 package telegram.files;
 
 import io.vertx.core.Future;
+import io.vertx.core.Promise;
 import org.drinkless.tdlib.Client;
 import org.drinkless.tdlib.TdApi;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 
@@ -14,6 +17,7 @@ final class ScriptedTelegramGateway implements TelegramGateway {
 
     private final Function<TdApi.Function<?>, TdApi.Object> responder;
     private final List<TdApi.Function<?>> requests = new ArrayList<>();
+    private final Map<Class<?>, Promise<Void>> delays = new HashMap<>();
     private Client.ResultHandler updateHandler;
     private Client.ExceptionHandler defaultExceptionHandler;
 
@@ -35,9 +39,14 @@ final class ScriptedTelegramGateway implements TelegramGateway {
     }
 
     @Override
-    @SuppressWarnings("unchecked")
     public <R extends TdApi.Object> Future<R> execute(TdApi.Function<R> method, boolean ignoreException) {
         requests.add(method);
+        Promise<Void> delay = delays.remove(method.getClass());
+        return delay == null ? respond(method, ignoreException) : delay.future().compose(_ -> respond(method, ignoreException));
+    }
+
+    @SuppressWarnings("unchecked")
+    private <R extends TdApi.Object> Future<R> respond(TdApi.Function<R> method, boolean ignoreException) {
         try {
             TdApi.Object response = responder.apply(method);
             if (response instanceof TdApi.Error error) {
@@ -59,6 +68,12 @@ final class ScriptedTelegramGateway implements TelegramGateway {
         } catch (Throwable failure) {
             defaultExceptionHandler.onException(failure);
         }
+    }
+
+    Promise<Void> delayNext(Class<? extends TdApi.Function<?>> method) {
+        Promise<Void> delay = Promise.promise();
+        delays.put(method, delay);
+        return delay;
     }
 
     void emit(TdApi.Object update) {

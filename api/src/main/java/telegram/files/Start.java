@@ -2,6 +2,7 @@ package telegram.files;
 
 import cn.hutool.log.Log;
 import cn.hutool.log.LogFactory;
+import io.vertx.core.DeploymentOptions;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 
@@ -27,7 +28,7 @@ public class Start {
         try {
             Vertx vertx = Vertx.vertx();
             lifecycle.attach(vertx);
-            deployVerticles(vertx)
+            deployVerticles(vertx, lifecycle, new DeploymentOptions())
                     .onSuccess(_ -> log.info("🚀 Start success! version: {}", VERSION))
                     .onFailure(failure -> {
                         log.error("😱 Start failed!", failure);
@@ -47,11 +48,12 @@ public class Start {
         Runtime.getRuntime().addShutdownHook(shutdownHook);
     }
 
-    private static Future<Void> deployVerticles(Vertx vertx) {
+    static Future<Void> deployVerticles(Vertx vertx, ApplicationLifecycle lifecycle, DeploymentOptions httpOptions) {
         DataVerticle dataVerticle = new DataVerticle();
         HttpVerticle httpVerticle = new HttpVerticle();
         return vertx.deployVerticle(dataVerticle)
-                .compose(_ -> vertx.deployVerticle(httpVerticle)
+                .compose(_ -> vertx.deployVerticle(httpVerticle, httpOptions)
+                        .onSuccess(lifecycle::stopFirst)
                         .onFailure(err -> log.error("Deploy http verticle failed", err))
                 )
                 .mapEmpty();

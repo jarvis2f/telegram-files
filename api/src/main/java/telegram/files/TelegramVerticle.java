@@ -159,6 +159,7 @@ public class TelegramVerticle extends AbstractVerticle {
     @Override
     public void stop(Promise<Void> stopPromise) {
         this.close(false)
+                .otherwiseEmpty()
                 .onComplete(stopPromise);
     }
 
@@ -168,6 +169,7 @@ public class TelegramVerticle extends AbstractVerticle {
             vertx.cancelTimer(downloadStatusReconciliationTimerId);
             downloadStatusReconciliationTimerId = 0;
         }
+        Future<Void> closed;
         synchronized (lifecycleLock) {
             this.needDelete = needDelete;
             permanentClose = true;
@@ -181,10 +183,11 @@ public class TelegramVerticle extends AbstractVerticle {
             if (clientLifecycle == ClientLifecycle.STOPPING && closePromise != null) return closePromise.future();
             clientLifecycle = ClientLifecycle.STOPPING;
             closePromise = Promise.promise();
+            closed = closePromise.future();
         }
         tdlibClient.execute(new TdApi.Close())
                 .onFailure(this::handleCloseFailure);
-        return closePromise.future();
+        return closed;
     }
 
     public Future<Void> wake() {

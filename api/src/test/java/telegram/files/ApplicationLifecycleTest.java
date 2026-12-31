@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -59,6 +60,23 @@ class ApplicationLifecycleTest {
             callers.shutdownNow();
         }
 
+        verify(vertx, times(1)).close();
+    }
+
+    @Test
+    void shutdownStopsTheFirstDeploymentBeforeClosing() {
+        Promise<Void> undeployPromise = Promise.promise();
+        Vertx vertx = mock(Vertx.class);
+        when(vertx.undeploy("http")).thenReturn(undeployPromise.future());
+        when(vertx.close()).thenReturn(Future.succeededFuture());
+        ApplicationLifecycle lifecycle = lifecycle(Duration.ofMillis(25));
+        lifecycle.attach(vertx);
+        lifecycle.stopFirst("http");
+
+        lifecycle.shutdown();
+        verify(vertx, never()).close();
+
+        undeployPromise.fail("undeploy failed");
         verify(vertx, times(1)).close();
     }
 

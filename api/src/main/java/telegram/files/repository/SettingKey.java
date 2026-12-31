@@ -14,6 +14,7 @@ public enum SettingKey {
     alwaysHide(Convert::toBool, false),
     showSensitiveContent(Convert::toBool, false),
     automation(value -> StrUtil.isBlank(value) ? null : new JsonObject(value).mapTo(SettingAutoRecords.class)),
+    automationQueue(value -> new JsonObject(value).mapTo(SettingAutomationQueue.class), SettingAutomationQueue.EMPTY),
     /**
      * Auto download limit for each telegram account
      */
