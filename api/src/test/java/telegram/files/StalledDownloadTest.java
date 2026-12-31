@@ -11,9 +11,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import telegram.files.repository.FileRecord;
+import telegram.files.repository.FileRepository;
 import telegram.files.repository.TelegramRecord;
 
+import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -41,6 +45,8 @@ public class StalledDownloadTest {
     private final Set<Long> deletedMessages = new HashSet<>();
 
     private boolean removalFails = false;
+
+    private volatile boolean statusUpdateRequested = false;
 
     private final ScriptedTelegramGateway gateway = new ScriptedTelegramGateway(this::respond);
 
@@ -282,6 +288,90 @@ public class StalledDownloadTest {
         MessyUtils.await(telegram.startDownload(CHAT_ID, 101L, 101));
         gateway.emit(updateFile(files.get(101)));
         assertTrue(eventually(() -> downloadStatus(101) == FileRecord.DownloadStatus.downloading));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("A late removal does not reset a download that was cancelled and started again")
+    void lateRemovalDoesNotResetADownloadStartedAgain(boolean messageDeleted) {
+        createDownload(101);
+        stallUntilRelease(101, messageDeleted);
+        Promise<Void> removal = gateway.delayNext(TdApi.RemoveFileFromDownloads.class);
+        Future<Void> release = telegram.reconcileDownloadStatuses();
+        assertTrue(eventually(() -> isRemovedFromDownloads(101)));
+
+        deletedMessages.clear();
+        MessyUtils.await(telegram.cancelDownload(101));
+        startAgain(101);
+        removal.complete();
+        MessyUtils.await(release);
+
+        assertEquals(FileRecord.DownloadStatus.downloading, downloadStatus(101));
+    }
+
+    @Test
+    @DisplayName("A download is started again after the status of its release is saved")
+    void downloadIsStartedAgainAfterItsReleaseIsSaved() throws Exception {
+        createDownload(101);
+        stallUntilRelease(101, false);
+        Promise<Void> statusUpdate = delayStatusUpdate();
+        Future<Void> release = telegram.reconcileDownloadStatuses();
+        assertTrue(eventually(() -> statusUpdateRequested));
+
+        Future<Void> cancellation = telegram.cancelDownload(101);
+        Thread.sleep(500);
+        assertFalse(cancellation.isComplete());
+
+        statusUpdate.complete();
+        MessyUtils.await(cancellation);
+        startAgain(101);
+        MessyUtils.await(release);
+        assertEquals(FileRecord.DownloadStatus.downloading, downloadStatus(101));
+    }
+
+    @Test
+    @DisplayName("A released thumbnail can be downloaded again")
+    void releasedThumbnailCanBeDownloadedAgain() {
+        createDownload(101);
+        stallUntilRelease(101, false);
+        reconcile(1);
+        assertEquals(FileRecord.DownloadStatus.idle, downloadStatus(101));
+
+        FileRecord thumbnail = MessyUtils.await(DataVerticle.fileRepository.getByUniqueId("file-101"));
+        MessyUtils.await(telegram.downloadThumbnail(CHAT_ID, 101L, thumbnail));
+        gateway.emit(updateFile(files.get(101)));
+
+        assertTrue(eventually(() -> downloadStatus(101) == FileRecord.DownloadStatus.downloading));
+    }
+
+    private void stallUntilRelease(int id, boolean messageDeleted) {
+        if (messageDeleted) {
+            deletedMessages.add((long) id);
+        }
+        reconcile(messageDeleted ? FIVE_MINUTES : 4 * FIVE_MINUTES);
+        assertFalse(isRemovedFromDownloads(id));
+    }
+
+    private void startAgain(int id) {
+        MessyUtils.await(telegram.startDownload(CHAT_ID, (long) id, id));
+        gateway.emit(updateFile(files.get(id)));
+        assertTrue(eventually(() -> downloadStatus(id) == FileRecord.DownloadStatus.downloading));
+    }
+
+    private Promise<Void> delayStatusUpdate() {
+        FileRepository repository = DataVerticle.fileRepository;
+        Promise<Void> delay = Promise.promise();
+        DataVerticle.fileRepository = (FileRepository) Proxy.newProxyInstance(
+                FileRepository.class.getClassLoader(), new Class<?>[]{FileRepository.class},
+                (_, method, arguments) -> {
+                    if (!method.getName().equals("reconcileDownloadStatus")) {
+                        return method.invoke(repository, arguments);
+                    }
+                    statusUpdateRequested = true;
+                    return delay.future().compose(_ -> repository.reconcileDownloadStatus((FileRecord) arguments[0], (int) arguments[1],
+                            (FileRecord.DownloadStatus) arguments[2], (String) arguments[3], (Long) arguments[4]));
+                });
+        return delay;
     }
 
     private void recoverAfter(Runnable interruption) {

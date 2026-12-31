@@ -42,7 +42,8 @@ final class ScriptedTelegramGateway implements TelegramGateway {
     public <R extends TdApi.Object> Future<R> execute(TdApi.Function<R> method, boolean ignoreException) {
         requests.add(method);
         Promise<Void> delay = delays.remove(method.getClass());
-        return delay == null ? respond(method, ignoreException) : delay.future().compose(_ -> respond(method, ignoreException));
+        Future<R> response = respond(method, ignoreException);
+        return delay == null ? response : delay.future().compose(_ -> response);
     }
 
     @SuppressWarnings("unchecked")
