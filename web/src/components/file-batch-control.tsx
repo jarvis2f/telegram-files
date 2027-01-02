@@ -10,7 +10,11 @@ import {
 import React, { useState } from "react";
 import useSWRMutation from "swr/mutation";
 import { POST } from "@/lib/api";
-import { type TelegramFile } from "@/lib/types";
+import {
+  type BatchFailure,
+  type BatchResult,
+  type TelegramFile,
+} from "@/lib/types";
 import { TooltipWrapper } from "@/components/ui/tooltip";
 import {
   Dialog,
@@ -32,6 +36,13 @@ interface FileBatchControlProps {
     uniqueId: string,
     patch: Partial<TelegramFile>,
   ) => Promise<void>;
+}
+
+function fileIds(files: TelegramFile[], failed: BatchFailure[]): Set<number> {
+  const uniqueIds = new Set(failed.map(({ uniqueId }) => uniqueId));
+  return new Set(
+    files.filter((file) => uniqueIds.has(file.uniqueId)).map(({ id }) => id),
+  );
 }
 
 export default function FileBatchControl({
@@ -127,12 +138,26 @@ export default function FileBatchControl({
     },
   ];
 
-  const handleTagsUpdate = (tags: string[]) => {
-    if (updateField) {
-      loadedFiles.forEach((file) => {
-        const newTags = tags.join(",");
-        void updateField(file.uniqueId, { tags: newTags });
-        setSelectedFiles(new Set());
+  const handleTagsUpdate = (tags: string[], failed: BatchFailure[]) => {
+    if (!updateField) return;
+
+    const failedIds = fileIds(files, failed);
+    loadedFiles
+      .filter((file) => !failedIds.has(file.id))
+      .forEach((file) => {
+        void updateField(file.uniqueId, { tags: tags.join(",") });
+      });
+    setSelectedFiles(failedIds);
+
+    const [firstFailure] = failed;
+    if (firstFailure) {
+      toast({
+        description: t("{count} files processed, {failed} failed: {error}", {
+          count: loadedFiles.length - failed.length,
+          failed: failed.length,
+          error: firstFailure.error,
+        }),
+        variant: "warning",
       });
     }
   };
@@ -243,16 +268,22 @@ function ControlButton({
           files: Array<Record<string, unknown>>;
         } & Record<string, any>;
       },
-    ) => POST(key, arg),
+    ): Promise<BatchResult> => POST(key, arg),
     {
-      onSuccess: () => {
-        setSelectedFiles(new Set());
+      throwOnError: false,
+      onSuccess: ({ succeeded, failed }) => {
+        setSelectedFiles(fileIds(files, failed));
+        const [firstFailure] = failed;
         toast({
           title: t("{action} action completed", { action: t(label) }),
-          description: t("Successfully processed {count} files.", {
-            count: validFiles.length,
-          }),
-          variant: "success",
+          description: firstFailure
+            ? t("{count} files processed, {failed} failed: {error}", {
+                count: succeeded,
+                failed: failed.length,
+                error: firstFailure.error,
+              })
+            : t("Successfully processed {count} files.", { count: succeeded }),
+          variant: firstFailure ? "warning" : "success",
         });
       },
     },

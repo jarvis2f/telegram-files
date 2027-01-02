@@ -1290,35 +1290,37 @@ public class HttpVerticle extends AbstractVerticle {
         });
     }
 
-    private void handleFileMultiple(RoutingContext ctx, Function2<TelegramVerticle, JsonObject, Future<?>> handler) {
+    void handleFileMultiple(RoutingContext ctx, Function2<TelegramVerticle, JsonObject, Future<?>> handler) {
         JsonObject jsonObject = ctx.body().asJsonObject();
         JsonArray files = jsonObject.getJsonArray("files");
         if (CollUtil.isEmpty(files)) {
             ctx.fail(400);
             return;
         }
-        Map<Long, List<Object>> groupingByTelegramId = files.stream()
-                .collect(Collectors.groupingBy(f -> ((JsonObject) f).getLong("telegramId")));
+        List<JsonObject> requested = files.stream().map(JsonObject.class::cast).toList();
+        List<Future<Object>> results = requested.stream()
+                .map(file -> Future.succeededFuture().<Object>compose(_ ->
+                        handler.apply(TelegramVerticles.getOrElseThrow(file.getLong("telegramId")), file).mapEmpty()))
+                .toList();
 
-        Future.all(groupingByTelegramId.entrySet()
-                        .stream()
-                        .flatMap(entry -> {
-                            TelegramVerticle telegramVerticle = TelegramVerticles.getOrElseThrow(entry.getKey());
-
-                            return entry.getValue().stream()
-                                    .map(f -> {
-                                        JsonObject file = (JsonObject) f;
-                                        return handler.apply(telegramVerticle, file);
-                                    });
-                        })
-                        .toList()
-                )
-                .onSuccess(ctx::json).onFailure(r -> {
-                    log.error(r, "Failed to handle multiple files: %s".formatted(r.getMessage()));
-                    ctx.response()
-                            .setStatusCode(400)
-                            .end(JsonObject.of("error", "Part of the files failed to process: %s".formatted(r.getMessage())).encode());
-                });
+        Future.join(results).onComplete(_ -> {
+            JsonArray failed = new JsonArray();
+            for (int i = 0; i < results.size(); i++) {
+                if (results.get(i).failed()) {
+                    String uniqueId = requested.get(i).getString("uniqueId");
+                    String error = results.get(i).cause().getMessage();
+                    log.error(results.get(i).cause(), "Failed to process file %s: %s".formatted(uniqueId, error));
+                    failed.add(JsonObject.of("uniqueId", uniqueId, "error", error));
+                }
+            }
+            if (failed.size() == results.size()) {
+                ctx.response()
+                        .setStatusCode(400)
+                        .end(JsonObject.of("error", failed.getJsonObject(0).getString("error")).encode());
+                return;
+            }
+            ctx.json(JsonObject.of("succeeded", results.size() - failed.size(), "failed", failed));
+        });
     }
 
     private void handleAutoSettingsUpdate(RoutingContext ctx) {

@@ -35,6 +35,13 @@ export type DownloadStatus =
 
 export type TransferStatus = "idle" | "transferring" | "completed" | "error";
 
+export type BatchFailure = { uniqueId: string; error: string };
+
+export type BatchResult = {
+  succeeded: number;
+  failed: BatchFailure[];
+};
+
 export type TelegramFile = {
   id: number;
   telegramId: number;

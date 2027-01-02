@@ -1,6 +1,10 @@
 "use client";
 
-import { type TelegramFile } from "@/lib/types";
+import {
+  type BatchFailure,
+  type BatchResult,
+  type TelegramFile,
+} from "@/lib/types";
 import { Check, LoaderIcon, Plus, Tag } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import { cn, split } from "@/lib/utils";
@@ -12,18 +16,23 @@ import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/hooks/use-i18n";
 
-function useBatchUpdateTags({
+function savedTags(files: TelegramFile[]): string[] {
+  return Array.from(
+    new Set(files.flatMap((file) => split(",", file.tags ?? ""))),
+  );
+}
+
+export function useBatchUpdateTags({
   files,
   onTagsUpdate,
 }: {
   files: TelegramFile[];
-  onTagsUpdate?: (tags: string[]) => void;
+  onTagsUpdate?: (tags: string[], failed: BatchFailure[]) => void;
 }) {
   const [tags, setTags] = useState<string[]>([]);
 
   useEffect(() => {
-    const allTags = files.flatMap((file) => split(",", file.tags ?? ""));
-    setTags(Array.from(new Set(allTags)));
+    setTags(savedTags(files));
   }, [files]);
 
   const { trigger, isMutating } = useSWRMutation(
@@ -44,17 +53,13 @@ function useBatchUpdateTags({
           tags: string;
         };
       },
-    ) => POST(key, arg),
-    {
-      onSuccess: () => {
-        onTagsUpdate?.(tags);
-      },
-    },
+    ): Promise<BatchResult> => POST(key, arg),
+    { throwOnError: false },
   );
 
   const toggleUpdateTags = async (overrideTags?: string[]) => {
     const targetTags = overrideTags ?? tags;
-    await trigger({
+    const result = await trigger({
       files: files.map((file) => ({
         telegramId: file.telegramId ?? 0,
         chatId: file.chatId ?? 0,
@@ -64,6 +69,11 @@ function useBatchUpdateTags({
       })),
       tags: targetTags.join(","),
     });
+    if (!result) {
+      setTags(savedTags(files));
+      return;
+    }
+    onTagsUpdate?.(targetTags, result.failed);
   };
 
   const [debounceMutating] = useDebounce(isMutating, 200, {
@@ -326,7 +336,7 @@ export default function FileTags({
 
 interface BatchFileTagsProps {
   files: TelegramFile[];
-  onTagsUpdate?: (tags: string[]) => void;
+  onTagsUpdate?: (tags: string[], failed: BatchFailure[]) => void;
 }
 
 export function BatchFileTags({ files, onTagsUpdate }: BatchFileTagsProps) {
@@ -335,17 +345,13 @@ export function BatchFileTags({ files, onTagsUpdate }: BatchFileTagsProps) {
   const [open, setOpen] = useState(false);
   const { tags, setTags, toggleUpdateTags } = useBatchUpdateTags({
     files,
-    onTagsUpdate: handleTagsUpdate,
+    onTagsUpdate,
   });
 
   const availableTags = split(",", settings?.tags);
 
   if (files.length === 0) {
     return null;
-  }
-
-  function handleTagsUpdate(newTags: string[]) {
-    onTagsUpdate?.(newTags);
   }
 
   const handleToggleTag = async (tag: string) => {

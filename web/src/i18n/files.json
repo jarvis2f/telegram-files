@@ -17,6 +17,7 @@
   "Clear Selection": "清除选择",
   "{action} action completed": "{action}操作已完成",
   "Successfully processed {count} files.": "已成功处理 {count} 个文件。",
+  "{count} files processed, {failed} failed: {error}": "已处理 {count} 个文件，{failed} 个失败：{error}",
   "No valid files to process.": "没有可处理的有效文件。",
   "Confirm {action} Action": "确认{action}操作",
   "Are you sure you want to {action} the selected files?": "确定要对选中的文件执行“{action}”操作吗？",
