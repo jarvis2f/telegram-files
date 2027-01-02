@@ -25,6 +25,8 @@ import telegram.files.repository.*;
 
 import java.io.File;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
@@ -61,6 +63,42 @@ public class TelegramVerticle extends AbstractVerticle {
     private long downloadStatusReconciliationTimerId;
 
     private volatile TdApi.ConnectionState lastConnectionState;
+
+    private static final int STALLED_DOWNLOAD_PASSES = 10;
+
+    private static final int MAX_DOWNLOAD_RESTARTS = 3;
+
+    private final Map<String, DownloadProgress> downloadProgress = new ConcurrentHashMap<>();
+
+    private final Map<String, DownloadProgress> downloadRecoveries = new ConcurrentHashMap<>();
+
+    private final Map<String, DownloadRelease> downloadReleases = new ConcurrentHashMap<>();
+
+    private record DownloadProgress(long downloadedSize, int idlePasses, int restarts) {
+    }
+
+    private static final class DownloadRelease {
+
+        private final Promise<Void> settled = Promise.promise();
+
+        private boolean superseded;
+
+        private boolean updating;
+
+        synchronized boolean startUpdate() {
+            updating = !superseded;
+            return updating;
+        }
+
+        synchronized Future<Void> supersede() {
+            superseded = true;
+            return updating ? settled.future() : Future.succeededFuture();
+        }
+
+        void settle() {
+            settled.complete();
+        }
+    }
 
     private long lastFileEventTime;
 
@@ -455,7 +493,9 @@ public class TelegramVerticle extends AbstractVerticle {
                         }
 //                        return Future.failedFuture("Unknown file download status");
                     }
-                    if (dbFileRecord != null && !dbFileRecord.isDownloadStatus(FileRecord.DownloadStatus.idle)) {
+                    if (dbFileRecord != null
+                        && !dbFileRecord.isDownloadStatus(FileRecord.DownloadStatus.idle)
+                        && !dbFileRecord.isDownloadStatus(FileRecord.DownloadStatus.error)) {
                         return Future.failedFuture("File is already downloading or completed");
                     }
 
@@ -470,6 +510,7 @@ public class TelegramVerticle extends AbstractVerticle {
                                 }
                                 return Future.succeededFuture();
                             })
+                            .compose(ignore -> forgetDownload(fileRecord.uniqueId()))
                             .compose(ignore -> client.execute(new TdApi.AddFileToDownloads(fileId, chatId, messageId, 32)))
                             .onSuccess(ignore -> {
                                 sendEvent(EventPayload.build(EventPayload.TYPE_FILE_STATUS, new JsonObject()
@@ -499,7 +540,8 @@ public class TelegramVerticle extends AbstractVerticle {
                     if (thumbnailRecord.isDownloadStatus(FileRecord.DownloadStatus.completed)) {
                         return Future.succeededFuture(false);
                     }
-                    return client.execute(new TdApi.AddFileToDownloads(thumbnailRecord.id(), chatId, messageId, 32))
+                    return supersedeRelease(thumbnailRecord.uniqueId())
+                            .compose(_ -> client.execute(new TdApi.AddFileToDownloads(thumbnailRecord.id(), chatId, messageId, 32)))
                             .map(true);
                 })
                 .onSuccess(download -> {
@@ -571,8 +613,8 @@ public class TelegramVerticle extends AbstractVerticle {
 
     public Future<Void> cancelDownload(Integer fileId) {
         return client.execute(new TdApi.GetFile(fileId))
-                .compose(file -> DataVerticle.fileRepository
-                        .updateFileId(telegramRecord.id(), file.id, file.remote.uniqueId)
+                .compose(file -> forgetDownload(file.remote.uniqueId)
+                        .compose(_ -> DataVerticle.fileRepository.updateFileId(telegramRecord.id(), file.id, file.remote.uniqueId))
                         .map(file)
                 )
                 .compose(file -> {
@@ -580,7 +622,7 @@ public class TelegramVerticle extends AbstractVerticle {
                         return Future.failedFuture("File not started downloading");
                     }
 
-                    return client.execute(new TdApi.CancelDownloadFile(fileId, false))
+                    return client.execute(new TdApi.RemoveFileFromDownloads(fileId, false), true)
                             .map(file);
                 })
                 .compose(file -> client.execute(new TdApi.DeleteFile(fileId)).map(file))
@@ -596,8 +638,8 @@ public class TelegramVerticle extends AbstractVerticle {
 
     public Future<Void> togglePauseDownload(Integer fileId, boolean isPaused) {
         return client.execute(new TdApi.GetFile(fileId))
-                .compose(file -> DataVerticle.fileRepository
-                        .updateFileId(telegramRecord.id(), file.id, file.remote.uniqueId)
+                .compose(file -> forgetDownload(file.remote.uniqueId)
+                        .compose(_ -> DataVerticle.fileRepository.updateFileId(telegramRecord.id(), file.id, file.remote.uniqueId))
                         .map(file)
                 )
                 .compose(file -> {
@@ -629,6 +671,10 @@ public class TelegramVerticle extends AbstractVerticle {
     public Future<Void> removeFile(Integer fileId, String uniqueId) {
         return client.execute(new TdApi.GetFile(fileId))
                 .otherwise((TdApi.File) null)
+                .compose(file -> forgetDownload(uniqueId).map(file))
+                .compose(file -> file == null || file.remote == null || !uniqueId.equals(file.remote.uniqueId)
+                        ? Future.succeededFuture(file)
+                        : client.execute(new TdApi.RemoveFileFromDownloads(fileId, false), true).map(file))
                 .compose(file -> DataVerticle.fileRepository
                         .getByUniqueId(uniqueId)
                         .map(fileRecord -> Tuple.tuple(file, fileRecord))
@@ -1133,11 +1179,17 @@ public class TelegramVerticle extends AbstractVerticle {
         log.trace("[%s] Starting download status reconciliation".formatted(getRootId()));
 
         return DataVerticle.fileRepository.getByDownloadStatus(telegramRecord.id(), FileRecord.DownloadStatus.downloading)
-                .compose(fileRecords -> Future.all(fileRecords.stream().map(this::reconcileDownload).toList()).<Void>mapEmpty())
+                .compose(fileRecords -> {
+                    downloadProgress.keySet().retainAll(fileRecords.stream().map(FileRecord::uniqueId).toList());
+                    AtomicBoolean restartAvailable = new AtomicBoolean(true);
+                    return Future.all(fileRecords.stream()
+                            .map(fileRecord -> reconcileDownload(fileRecord, restartAvailable))
+                            .toList()).<Void>mapEmpty();
+                })
                 .onFailure(e -> log.error(e, "[%s] Failed to reconcile download statuses".formatted(getRootId())));
     }
 
-    private Future<Void> reconcileDownload(FileRecord record) {
+    private Future<Void> reconcileDownload(FileRecord record, AtomicBoolean restartAvailable) {
         return findDownloadFile(record)
                 .recover(e -> {
                     log.debug("[%s] Could not verify download %s: %s"
@@ -1150,21 +1202,122 @@ public class TelegramVerticle extends AbstractVerticle {
                     }
                     boolean completed = file.local.isDownloadingCompleted;
                     if (!completed && file.local.isDownloadingActive) {
-                        return Future.succeededFuture();
+                        DownloadProgress progress = trackDownloadProgress(record, file);
+                        if (!isConnected() || progress.idlePasses() < STALLED_DOWNLOAD_PASSES) {
+                            return Future.succeededFuture();
+                        }
+                        if (progress.restarts() < MAX_DOWNLOAD_RESTARTS) {
+                            return restartAvailable.getAndSet(false)
+                                    ? restartDownload(record, file, progress)
+                                    : Future.succeededFuture();
+                        }
+                        log.warn("[%s] Download is still stalled after %d restarts: %s"
+                                .formatted(getRootId(), progress.restarts(), record.uniqueId()));
+                        return releaseDownload(record, file, FileRecord.DownloadStatus.idle);
                     }
 
-                    var status = completed ? FileRecord.DownloadStatus.completed : FileRecord.DownloadStatus.idle;
-                    String path = completed ? file.local.path : null;
-                    Long completionDate = completed ? System.currentTimeMillis() : null;
-                    return DataVerticle.fileRepository.reconcileDownloadStatus(record, file.id, status, path, completionDate)
-                            .onSuccess(updated -> {
-                                if (updated) {
-                                    sendFileStatusHttpEvent(file, JsonObject.of("downloadStatus", status.name(),
-                                            "localPath", path, "completionDate", completionDate));
-                                }
-                            })
-                            .mapEmpty();
+                    return (completed
+                            ? updateReconciledStatus(record, file, FileRecord.DownloadStatus.completed, file.local.path, System.currentTimeMillis())
+                            : updateReconciledStatus(record, file, FileRecord.DownloadStatus.idle, null, null)).mapEmpty();
                 });
+    }
+
+    private Future<Boolean> updateReconciledStatus(FileRecord record, TdApi.File file, FileRecord.DownloadStatus status,
+                                                   String path, Long completionDate) {
+        return DataVerticle.fileRepository.reconcileDownloadStatus(record, file.id, status, path, completionDate)
+                .onSuccess(updated -> {
+                    if (updated) {
+                        sendFileStatusHttpEvent(file, JsonObject.of("downloadStatus", status.name(),
+                                "localPath", path, "completionDate", completionDate));
+                    }
+                });
+    }
+
+    private DownloadProgress trackDownloadProgress(FileRecord record, TdApi.File file) {
+        return downloadProgress.compute(record.uniqueId(), (_, progress) -> {
+            if (progress == null || progress.downloadedSize() != file.local.downloadedSize) {
+                return new DownloadProgress(file.local.downloadedSize, 0, 0);
+            }
+            return isConnected()
+                    ? new DownloadProgress(progress.downloadedSize(), progress.idlePasses() + 1, progress.restarts())
+                    : progress;
+        });
+    }
+
+    private Future<Void> restartDownload(FileRecord record, TdApi.File file, DownloadProgress attempt) {
+        if (downloadRecoveries.putIfAbsent(record.uniqueId(), attempt) != null) {
+            return Future.succeededFuture();
+        }
+        return client.execute(new TdApi.GetMessage(record.chatId(), record.messageId()))
+                .transform(message -> client.execute(new TdApi.GetFile(file.id))
+                        .compose(currentFile -> {
+                            if (!downloadRecoveries.remove(record.uniqueId(), attempt)
+                                || !isStillStalled(record, currentFile, attempt)) {
+                                return Future.succeededFuture();
+                            }
+                            if (message.cause() instanceof TelegramRunException e && e.getError().code == 404) {
+                                log.warn("[%s] Message of stalled download was deleted: %s"
+                                        .formatted(getRootId(), record.uniqueId()));
+                                return releaseDownload(record, currentFile, FileRecord.DownloadStatus.error);
+                            }
+                            downloadProgress.put(record.uniqueId(),
+                                    new DownloadProgress(attempt.downloadedSize(), 0, attempt.restarts() + 1));
+                            if (message.failed()) {
+                                return Future.failedFuture(message.cause());
+                            }
+                            log.info("[%s] Restart stalled download: %s".formatted(getRootId(), record.uniqueId()));
+                            return client.execute(new TdApi.AddFileToDownloads(file.id, record.chatId(), record.messageId(), 32))
+                                    .<Void>mapEmpty();
+                        }))
+                .recover(e -> {
+                    log.warn("[%s] Failed to restart stalled download %s: %s"
+                            .formatted(getRootId(), record.uniqueId(), e.getMessage()));
+                    return Future.succeededFuture();
+                })
+                .onComplete(_ -> downloadRecoveries.remove(record.uniqueId(), attempt));
+    }
+
+    private boolean isStillStalled(FileRecord record, TdApi.File file, DownloadProgress attempt) {
+        return authorized
+               && isConnected()
+               && matchesDownload(record, file)
+               && file.local != null
+               && file.local.isDownloadingActive
+               && !file.local.isDownloadingCompleted
+               && file.local.downloadedSize == attempt.downloadedSize();
+    }
+
+    private boolean isConnected() {
+        return lastConnectionState instanceof TdApi.ConnectionStateReady;
+    }
+
+    private Future<Void> releaseDownload(FileRecord record, TdApi.File file, FileRecord.DownloadStatus status) {
+        DownloadRelease release = new DownloadRelease();
+        if (downloadReleases.putIfAbsent(record.uniqueId(), release) != null) {
+            return Future.succeededFuture();
+        }
+        return client.execute(new TdApi.RemoveFileFromDownloads(file.id, false))
+                .compose(_ -> release.startUpdate()
+                                ? updateReconciledStatus(record, file, status, null, null).<Void>mapEmpty()
+                                : Future.<Void>succeededFuture(),
+                        e -> {
+                            downloadReleases.remove(record.uniqueId(), release);
+                            log.warn("[%s] Failed to remove stalled download %s: %s"
+                                    .formatted(getRootId(), record.uniqueId(), e.getMessage()));
+                            return Future.succeededFuture();
+                        })
+                .onComplete(_ -> release.settle());
+    }
+
+    private Future<Void> forgetDownload(String uniqueId) {
+        downloadProgress.remove(uniqueId);
+        downloadRecoveries.remove(uniqueId);
+        return supersedeRelease(uniqueId);
+    }
+
+    private Future<Void> supersedeRelease(String uniqueId) {
+        DownloadRelease release = downloadReleases.remove(uniqueId);
+        return release == null ? Future.succeededFuture() : release.supersede();
     }
 
     private Future<TdApi.File> findDownloadFile(FileRecord record) {
@@ -1352,6 +1505,9 @@ public class TelegramVerticle extends AbstractVerticle {
                         FileRecord.DownloadStatus downloadStatus = TdApiHelp.getDownloadStatus(file);
 
                         if (fileRecord != null && telegramRecord != null) {
+                            if (finalCompletionDate == null && downloadReleases.containsKey(fileRecord.uniqueId())) {
+                                return;
+                            }
                             if (fileRecord.isDownloadStatus(FileRecord.DownloadStatus.completed) &&
                                 fileRecord.isTransferStatus(FileRecord.TransferStatus.completed)) {
                                 // A downstream consumer may move the transferred file after delivery.
@@ -1365,6 +1521,10 @@ public class TelegramVerticle extends AbstractVerticle {
                                 } else {
                                     downloadStatus = FileRecord.DownloadStatus.idle;
                                 }
+                            }
+                            if (fileRecord.isDownloadStatus(FileRecord.DownloadStatus.error)
+                                && downloadStatus == FileRecord.DownloadStatus.idle) {
+                                return;
                             }
                             DataVerticle.fileRepository.updateDownloadStatus(telegramRecord.id(), file.id,
                                             file.remote.uniqueId,

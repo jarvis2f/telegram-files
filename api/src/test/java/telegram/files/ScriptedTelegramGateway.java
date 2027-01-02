@@ -5,19 +5,19 @@ import io.vertx.core.Promise;
 import org.drinkless.tdlib.Client;
 import org.drinkless.tdlib.TdApi;
 
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 
 /** Deterministic TDLib replacement shared by Telegram component tests. */
 final class ScriptedTelegramGateway implements TelegramGateway {
 
     private final Function<TdApi.Function<?>, TdApi.Object> responder;
-    private final List<TdApi.Function<?>> requests = new ArrayList<>();
-    private final Map<Class<?>, Promise<Void>> delays = new HashMap<>();
+    private final List<TdApi.Function<?>> requests = new CopyOnWriteArrayList<>();
+    private final Map<Class<?>, Promise<Void>> delays = new ConcurrentHashMap<>();
     private Client.ResultHandler updateHandler;
     private Client.ExceptionHandler defaultExceptionHandler;
 
@@ -42,7 +42,8 @@ final class ScriptedTelegramGateway implements TelegramGateway {
     public <R extends TdApi.Object> Future<R> execute(TdApi.Function<R> method, boolean ignoreException) {
         requests.add(method);
         Promise<Void> delay = delays.remove(method.getClass());
-        return delay == null ? respond(method, ignoreException) : delay.future().compose(_ -> respond(method, ignoreException));
+        Future<R> response = respond(method, ignoreException);
+        return delay == null ? response : delay.future().compose(_ -> response);
     }
 
     @SuppressWarnings("unchecked")
