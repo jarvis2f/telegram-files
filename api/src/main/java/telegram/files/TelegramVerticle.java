@@ -1482,7 +1482,7 @@ public class TelegramVerticle extends AbstractVerticle {
                         return Future.failedFuture("File not found");
                     }
 
-                    return DataVerticle.fileRepository.create(convertFileRecord(message, messageThreadInfo))
+                    return DataVerticle.fileRepository.createIfNotExist(convertFileRecord(message, messageThreadInfo))
                             .compose(_ -> DataVerticle.fileRepository.updateDownloadStatus(
                                     telegramRecord.id(),
                                     file.id,
